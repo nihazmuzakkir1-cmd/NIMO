@@ -21,7 +21,7 @@ export function ShopView({
   onCategoryChange,
   onSelectProduct,
 }: ShopViewProps) {
-  const { products, categories, liveSell, liveSellProducts } = useStore();
+  const { products, categories } = useStore();
   const [localSearchQuery, setLocalSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -30,16 +30,11 @@ export function ShopView({
     externalSearchQuery !== undefined ? externalSearchQuery : localSearchQuery;
   const setSearchQuery = onSearchChange || setLocalSearchQuery;
 
-  const hasLiveSell = liveSell.active && liveSellProducts.length > 0;
-
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
       const matchesCat =
-        selectedCategory === 'All' ||
-        (selectedCategory === 'Live Sell'
-          ? liveSell.active && liveSell.productIds.includes(p.id)
-          : p.category === selectedCategory);
+        selectedCategory === 'All' || p.category === selectedCategory;
       const matchesStock = !inStockOnly || p.stock > 0;
       const matchesSearch =
         !q ||
@@ -55,11 +50,9 @@ export function ShopView({
       if (sortBy === 'price-desc') return b.price - a.price;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [products, selectedCategory, searchQuery, sortBy, inStockOnly, liveSell]);
+  }, [products, selectedCategory, searchQuery, sortBy, inStockOnly]);
 
-  const filterCategories = hasLiveSell
-    ? ['All', 'Live Sell', ...categories]
-    : ['All', ...categories];
+  const filterCategories = ['All', ...categories];
 
   return (
     <div className="bg-[#F1F3F6] min-h-screen pb-10">
@@ -164,7 +157,7 @@ export function ShopView({
             </p>
             <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
               {selectedCategory !== 'All' && !searchQuery.trim() && !inStockOnly
-                ? `New ${selectedCategory} arrivals added from the Nimo Admin Portal will appear here automatically.`
+                ? `New ${selectedCategory} arrivals added to NIMO Studio will appear here automatically.`
                 : 'Try clearing your search term or switching back to all categories.'}
             </p>
             <button

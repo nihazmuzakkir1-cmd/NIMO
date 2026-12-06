@@ -21,8 +21,8 @@ import {
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { DeliveryAssignmentStatus, Order } from '../types/store';
-import { formatDateIN, formatINR, isSafeImageSource } from '../utils/format';
-import { compressImageFile } from '../utils/imageCompression';
+import { uploadDeliveryPhotoFile } from '../utils/api';
+import { formatDateIN, formatINR, isSafeImageSource, isValidEmailAddress, isValidIndianMobile } from '../utils/format';
 
 type PortalTab = 'dashboard' | 'details' | 'history';
 type AuthMode = 'login' | 'register';
@@ -56,23 +56,28 @@ export function DeliveryBoyView({
 }: DeliveryBoyViewProps) {
   const {
     currentUser,
-    isDeliveryBoy,
     currentDeliveryBoy,
     deliveryAssignedOrders,
-    unreadDeliveryNotificationsCount,
+    unreadDeliveryAssignmentCount,
     registerDeliveryBoy,
-    loginAccount,
+    loginDeliveryBoy,
     logout,
     respondToDeliveryAssignment,
     updateDeliveryStatusByRider,
     markDeliveryNotificationsRead,
   } = useStore();
 
+  const isDeliveryBoy = currentUser?.role === 'delivery';
+
   const [authMode, setAuthMode] = useState<AuthMode>(initialAuthMode);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingRegistrationInfo, setPendingRegistrationInfo] = useState<{
+    deliveryBoyId?: string;
+    message?: string;
+  } | null>(null);
 
   // Registration form fields
   const [fullName, setFullName] = useState('');
@@ -89,6 +94,7 @@ export function DeliveryBoyView({
   const [portalTab, setPortalTab] = useState<PortalTab>('dashboard');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -166,10 +172,14 @@ export function DeliveryBoyView({
     setAuthError(null);
     setUploadingPhoto(true);
     try {
-      const compressed = await compressImageFile(file, 480, 0.8);
-      setProfilePhotoUrl(compressed);
+      const uploaded = await uploadDeliveryPhotoFile(file);
+      if (!uploaded.ok || !uploaded.url) {
+        setAuthError(uploaded.error || 'Could not upload profile photo. Try JPG or PNG.');
+        return;
+      }
+      setProfilePhotoUrl(uploaded.url);
     } catch {
-      setAuthError('Could not process profile photo. Try a smaller JPG/PNG image.');
+      setAuthError('Could not upload profile photo. Try a smaller JPG/PNG image.');
     } finally {
       setUploadingPhoto(false);
     }
@@ -180,15 +190,9 @@ export function DeliveryBoyView({
     setAuthError(null);
     setAuthBusy(true);
     try {
-      const res = await loginAccount(loginIdentifier, loginPassword);
-      if (!res.ok || !res.user) {
+      const res = await loginDeliveryBoy(loginIdentifier, loginPassword);
+      if (!res.ok) {
         setAuthError(res.error || 'Invalid credentials.');
-        return;
-      }
-      if (res.user.role !== 'delivery') {
-        setAuthError(
-          `This account belongs to ${res.user.role}. Use the Delivery Boy registration or sign in with your Delivery Boy credentials.`
-        );
       }
     } finally {
       setAuthBusy(false);
@@ -198,15 +202,42 @@ export function DeliveryBoyView({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    setPendingRegistrationInfo(null);
+
+    if (fullName.trim().length < 2) {
+      setAuthError('Enter your full name (at least 2 characters).');
+      return;
+    }
+    if (!isValidIndianMobile(mobile)) {
+      setAuthError('Enter a valid 10-digit Indian mobile number starting with 6–9.');
+      return;
+    }
+    if (email.trim() && !isValidEmailAddress(email)) {
+      setAuthError('Enter a valid Gmail / email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setAuthError('Password must be at least 6 characters.');
+      return;
+    }
+    if (address.trim().length < 5) {
+      setAuthError('Enter your complete residential address.');
+      return;
+    }
+    if (!/^\d{12}$/.test(aadhaarNumber)) {
+      setAuthError('Enter your valid 12-digit Aadhaar number.');
+      return;
+    }
+
     setAuthBusy(true);
     try {
       const res = await registerDeliveryBoy({
-        fullName,
+        fullName: fullName.trim(),
         mobile,
-        email: email.trim() || undefined,
+        email: email.trim().toLowerCase() || undefined,
         password,
-        profilePhotoUrl,
-        address,
+        profilePhotoUrl: profilePhotoUrl || undefined,
+        address: address.trim(),
         aadhaarNumber,
         drivingLicenceNumber: drivingLicenceNumber.trim() || undefined,
       });
@@ -216,12 +247,18 @@ export function DeliveryBoyView({
       }
       setPassword('');
       setAadhaarNumber('');
+      setDrivingLicenceNumber('');
+      if (res.deliveryBoyId && res.message) {
+        setPendingRegistrationInfo({
+          deliveryBoyId: res.deliveryBoyId || res.profile?.deliveryBoyId,
+          message: res.message,
+        });
+      }
     } finally {
       setAuthBusy(false);
     }
   };
 
-  // Case 1: Logged in as Customer or Admin -> Prompt to sign out before accessing Delivery Portal
   if (currentUser && !isDeliveryBoy) {
     return (
       <div className="max-w-md mx-auto px-4 sm:px-6 py-10">
@@ -236,10 +273,10 @@ export function DeliveryBoyView({
           <div className="flex flex-col gap-2.5">
             <button
               type="button"
-              onClick={logout}
+              onClick={() => logout()}
               className="min-h-[46px] w-full rounded-xl bg-zinc-950 text-white text-sm font-semibold hover:bg-zinc-800 cursor-pointer"
             >
-              Sign Out & Switch to Delivery Boy
+              Sign Out &amp; Switch to Delivery Boy
             </button>
             <button
               type="button"
@@ -254,7 +291,6 @@ export function DeliveryBoyView({
     );
   }
 
-  // Case 2: Not signed in -> Delivery Boy Login & Registration
   if (!currentUser || !currentDeliveryBoy) {
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
@@ -307,6 +343,29 @@ export function DeliveryBoyView({
             </button>
           </div>
 
+          {pendingRegistrationInfo && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>Registration Submitted — Pending Admin Approval</span>
+              </div>
+              <p className="leading-relaxed">
+                {pendingRegistrationInfo.message}
+                {pendingRegistrationInfo.deliveryBoyId && (
+                  <>
+                    {' '}
+                    Your Delivery Boy ID:{' '}
+                    <span className="font-mono font-bold text-zinc-950">
+                      {pendingRegistrationInfo.deliveryBoyId}
+                    </span>
+                    .
+                  </>
+                )}{' '}
+                You can sign in once an authorized Admin approves your application.
+              </p>
+            </div>
+          )}
+
           {authMode === 'login' ? (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
@@ -356,7 +415,6 @@ export function DeliveryBoyView({
             </form>
           ) : (
             <form onSubmit={handleRegister} className="space-y-4">
-              {/* Profile Photo */}
               <div className="p-4 rounded-xl bg-stone-50 border border-zinc-200 flex items-center gap-4">
                 <div className="w-16 h-16 rounded-full bg-white border border-zinc-300 overflow-hidden shrink-0 flex items-center justify-center">
                   {profilePhotoUrl && isSafeImageSource(profilePhotoUrl) ? (
@@ -375,7 +433,7 @@ export function DeliveryBoyView({
                     <Camera className="w-3.5 h-3.5" />
                     <span>
                       {uploadingPhoto
-                        ? 'Processing...'
+                        ? 'Uploading...'
                         : profilePhotoUrl
                           ? 'Change Photo'
                           : 'Upload Photo'}
@@ -433,7 +491,7 @@ export function DeliveryBoyView({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="rider@example.com"
+                    placeholder="rider@email.com"
                     className="w-full min-h-[44px] px-3.5 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-zinc-950"
                   />
                 </div>
@@ -507,7 +565,7 @@ export function DeliveryBoyView({
               <div className="p-3 rounded-xl bg-stone-50 border border-zinc-200 flex items-start gap-2 text-[11px] text-zinc-600">
                 <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5 text-zinc-700" />
                 <span>
-                  Security notice: Passwords and Aadhaar numbers are never stored in plain text. Only a salted cryptographic digest and masked last 4 digits are kept for verification.
+                  Security notice: Passwords and Aadhaar numbers are salted and hashed on the server. Only masked last 4 digits are displayed.
                 </span>
               </div>
 
@@ -525,7 +583,7 @@ export function DeliveryBoyView({
                 disabled={authBusy || uploadingPhoto}
                 className="min-h-[48px] w-full rounded-xl bg-zinc-950 text-white text-sm font-semibold hover:bg-zinc-800 disabled:opacity-50 cursor-pointer"
               >
-                {authBusy ? 'Creating Delivery Account...' : 'Submit Registration for Admin Approval'}
+                {authBusy ? 'Creating Delivery Account...' : 'Submit Registration for Approval'}
               </button>
             </form>
           )}
@@ -534,7 +592,6 @@ export function DeliveryBoyView({
     );
   }
 
-  // Case 3: Signed in Delivery Boy — Pending Approval / Rejected / Deactivated Gate
   if (currentDeliveryBoy.approvalStatus !== 'Approved' || !currentDeliveryBoy.isActive) {
     const isPending = currentDeliveryBoy.approvalStatus === 'Pending Approval';
     const isRejected = currentDeliveryBoy.approvalStatus === 'Rejected';
@@ -565,7 +622,7 @@ export function DeliveryBoyView({
 
             <button
               type="button"
-              onClick={logout}
+              onClick={() => logout()}
               className="min-h-[40px] px-3.5 rounded-lg border border-zinc-300 text-xs font-semibold text-zinc-800 inline-flex items-center gap-1.5 hover:border-zinc-950 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -591,15 +648,15 @@ export function DeliveryBoyView({
                   ? 'Application Status: Pending Admin Approval'
                   : isRejected
                     ? 'Application Status: Rejected'
-                    : 'Account Status: Deactivated by Admin'}
+                    : 'Account Status: Deactivated'}
               </span>
             </div>
             <p className="text-xs leading-relaxed">
               {isPending
-                ? `Your unique Delivery Boy ID (${currentDeliveryBoy.deliveryBoyId}) has been generated. Once Nimo Admin approves and activates your account, assigned orders will appear here automatically.`
+                ? `Your unique Delivery Boy ID (${currentDeliveryBoy.deliveryBoyId}) has been generated. Once approved and activated, assigned orders will appear here automatically.`
                 : isRejected
-                  ? 'Your delivery partner registration was not approved by Admin. Please contact Nimo store support.'
-                  : 'Your delivery partner account is currently inactive. Only active approved accounts can receive delivery assignments.'}
+                  ? 'Your delivery partner registration was not approved. Please contact Nimo store support.'
+                  : 'Your delivery partner account is currently inactive. Only active approved accounts receive delivery assignments.'}
             </p>
           </div>
 
@@ -628,7 +685,6 @@ export function DeliveryBoyView({
     );
   }
 
-  // Case 4: Approved & Active Delivery Boy Dashboard
   const openOrderDetails = (orderId: string) => {
     setSelectedOrderId(orderId);
     setPortalTab('details');
@@ -637,7 +693,6 @@ export function DeliveryBoyView({
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      {/* Top Rider Identity Bar */}
       <div className="border border-zinc-200 rounded-2xl p-5 bg-stone-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           {currentDeliveryBoy.profilePhotoUrl &&
@@ -675,7 +730,7 @@ export function DeliveryBoyView({
                 <span>{copiedId ? 'Copied' : 'Copy ID'}</span>
               </button>
               <span className="text-[11px] font-semibold text-emerald-700">
-                · Approved & Active
+                · Approved &amp; Active
               </span>
             </div>
             <h1 className="font-display text-xl sm:text-2xl font-bold text-zinc-950 mt-0.5">
@@ -690,7 +745,7 @@ export function DeliveryBoyView({
 
         <button
           type="button"
-          onClick={logout}
+          onClick={() => logout()}
           className="min-h-[42px] px-4 rounded-xl border border-zinc-300 bg-white text-xs sm:text-sm font-medium text-zinc-900 inline-flex items-center justify-center gap-2 hover:border-zinc-950 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
@@ -698,17 +753,16 @@ export function DeliveryBoyView({
         </button>
       </div>
 
-      {/* New Assigned Order Notification */}
-      {unreadDeliveryNotificationsCount > 0 && (
+      {unreadDeliveryAssignmentCount > 0 && (
         <div className="border border-zinc-950 bg-zinc-950 text-white rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Bell className="w-5 h-5 shrink-0 mt-0.5" />
             <div>
               <p className="text-sm font-bold">
-                New Delivery Assignment ({unreadDeliveryNotificationsCount})
+                New Delivery Assignment ({unreadDeliveryAssignmentCount})
               </p>
               <p className="text-xs text-zinc-300 mt-0.5">
-                Admin has assigned new customer order(s) to you. Review details and accept or reject below.
+                New customer order(s) assigned to you. Review details and accept or reject below.
               </p>
             </div>
           </div>
@@ -725,7 +779,7 @@ export function DeliveryBoyView({
             )}
             <button
               type="button"
-              onClick={markDeliveryNotificationsRead}
+              onClick={() => markDeliveryNotificationsRead()}
               className="min-h-[40px] px-3 rounded-lg border border-zinc-700 text-xs font-medium text-zinc-200 hover:bg-zinc-800 whitespace-nowrap cursor-pointer"
             >
               Mark Read
@@ -734,7 +788,6 @@ export function DeliveryBoyView({
         </div>
       )}
 
-      {/* Navigation Tabs: Dashboard | Order Details | Delivery History */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 bg-stone-100 rounded-xl w-full sm:w-fit">
         <button
           type="button"
@@ -788,10 +841,8 @@ export function DeliveryBoyView({
         </div>
       )}
 
-      {/* VIEW 1: DASHBOARD (Earnings + Assigned Orders) */}
       {portalTab === 'dashboard' && (
         <div className="space-y-6">
-          {/* Daily & Monthly Delivery Earnings */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
             <div className="border border-zinc-200 rounded-xl p-4 sm:p-5 bg-white">
               <p className="text-xs font-medium text-zinc-500">Today&apos;s Earnings</p>
@@ -836,7 +887,7 @@ export function DeliveryBoyView({
                   No active deliveries assigned right now
                 </p>
                 <p className="text-xs text-zinc-500 max-w-md mx-auto">
-                  When Nimo Admin assigns an order to {currentDeliveryBoy.deliveryBoyId}, it will appear here with a new-order notification.
+                  Orders assigned to {currentDeliveryBoy.deliveryBoyId} will appear here automatically.
                 </p>
               </div>
             ) : (
@@ -855,10 +906,15 @@ export function DeliveryBoyView({
                             <p className="font-mono text-sm font-bold text-zinc-950">
                               {order.id}
                             </p>
+                            {order.trackingNumber && (
+                              <p className="font-mono text-[11px] text-[#2874F0] font-semibold">
+                                Track: {order.trackingNumber}
+                              </p>
+                            )}
                             <p className="text-[11px] text-zinc-500 mt-0.5">
                               Assigned{' '}
-                              {formatDateIN(order.deliveryAssignedAt || order.updatedAt)} ·
-                              Fee {formatINR(fee)}
+                              {formatDateIN(order.deliveryAssignedAt || order.updatedAt)} · Fee{' '}
+                              {formatINR(fee)}
                             </p>
                           </div>
                           <span className="text-xs font-semibold text-zinc-950 bg-stone-100 border border-zinc-200 px-2.5 py-1 rounded-md">
@@ -890,7 +946,7 @@ export function DeliveryBoyView({
                           <span className="text-zinc-600">
                             {order.paymentMethod === 'COD'
                               ? 'Cash on Delivery (Collect)'
-                              : `UPI (${order.paymentStatus})`}
+                              : `${order.paymentSubMethod || order.paymentMethod} (${order.paymentStatus})`}
                           </span>
                           <span className="font-bold text-sm text-zinc-950 tabular-nums">
                             {formatINR(order.total)}
@@ -903,16 +959,22 @@ export function DeliveryBoyView({
                           <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                const res = respondToDeliveryAssignment(order.id, true);
-                                setActionFeedback({
-                                  ok: res.ok,
-                                  text: res.ok
-                                    ? `Accepted delivery ${order.id}.`
-                                    : res.error || 'Failed to accept.',
-                                });
+                              disabled={actionBusy}
+                              onClick={async () => {
+                                setActionBusy(true);
+                                try {
+                                  const res = await respondToDeliveryAssignment(order.id, true);
+                                  setActionFeedback({
+                                    ok: res.ok,
+                                    text: res.ok
+                                      ? `Accepted delivery ${order.id}.`
+                                      : res.error || 'Failed to accept.',
+                                  });
+                                } finally {
+                                  setActionBusy(false);
+                                }
                               }}
-                              className="min-h-[42px] px-3 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer"
+                              className="min-h-[42px] px-3 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
                             >
                               Accept Assignment
                             </button>
@@ -941,21 +1003,27 @@ export function DeliveryBoyView({
                             <div className="flex gap-2">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const res = respondToDeliveryAssignment(
-                                    order.id,
-                                    false,
-                                    rejectReason
-                                  );
-                                  setRejectingOrderId(null);
-                                  setActionFeedback({
-                                    ok: res.ok,
-                                    text: res.ok
-                                      ? `Rejected assignment ${order.id}.`
-                                      : res.error || 'Could not reject.',
-                                  });
+                                disabled={actionBusy}
+                                onClick={async () => {
+                                  setActionBusy(true);
+                                  try {
+                                    const res = await respondToDeliveryAssignment(
+                                      order.id,
+                                      false,
+                                      rejectReason
+                                    );
+                                    setRejectingOrderId(null);
+                                    setActionFeedback({
+                                      ok: res.ok,
+                                      text: res.ok
+                                        ? `Rejected assignment ${order.id}.`
+                                        : res.error || 'Could not reject.',
+                                    });
+                                  } finally {
+                                    setActionBusy(false);
+                                  }
                                 }}
-                                className="min-h-[36px] px-3 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer"
+                                className="min-h-[36px] px-3 rounded-lg bg-red-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                               >
                                 Confirm Reject
                               </button>
@@ -975,7 +1043,7 @@ export function DeliveryBoyView({
                           onClick={() => openOrderDetails(order.id)}
                           className="min-h-[42px] w-full px-4 rounded-xl bg-zinc-950 text-white text-xs font-semibold hover:bg-zinc-800 cursor-pointer"
                         >
-                          Open Order Details & Update Status
+                          Open Order Details &amp; Update Status
                         </button>
                       </div>
                     </article>
@@ -987,7 +1055,6 @@ export function DeliveryBoyView({
         </div>
       )}
 
-      {/* VIEW 2: DEDICATED ORDER DETAILS PAGE */}
       {portalTab === 'details' && (
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1021,13 +1088,17 @@ export function DeliveryBoyView({
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left: Customer, Address & Payment Info */}
               <div className="lg:col-span-7 border border-zinc-200 rounded-2xl p-5 sm:p-6 bg-white space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-4">
                   <div>
                     <p className="font-mono text-base font-bold text-zinc-950">
                       {selectedOrder.id}
                     </p>
+                    {selectedOrder.trackingNumber && (
+                      <p className="font-mono text-xs font-semibold text-[#2874F0] mt-0.5">
+                        NIMO Tracking: {selectedOrder.trackingNumber}
+                      </p>
+                    )}
                     <p className="text-xs text-zinc-500 mt-0.5">
                       Order Status: <strong>{selectedOrder.status}</strong> · Delivery:{' '}
                       <strong>{selectedOrder.deliveryStatus || 'Assigned'}</strong>
@@ -1045,7 +1116,7 @@ export function DeliveryBoyView({
 
                 <div className="p-4 rounded-xl bg-stone-50 border border-zinc-200 space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                    Customer & Delivery Address
+                    Customer &amp; Delivery Address
                   </p>
                   <p className="text-base font-bold text-zinc-950">
                     {selectedOrder.address.fullName}
@@ -1094,7 +1165,7 @@ export function DeliveryBoyView({
                     <p className="text-sm font-bold text-zinc-950">
                       {selectedOrder.paymentMethod === 'COD'
                         ? 'Cash on Delivery — Collect Cash'
-                        : `UPI (${selectedOrder.paymentStatus})`}
+                        : `${selectedOrder.paymentSubMethod || selectedOrder.paymentMethod} (${selectedOrder.paymentStatus})`}
                     </p>
                   </div>
                   <div className="text-right">
@@ -1106,7 +1177,6 @@ export function DeliveryBoyView({
                 </div>
               </div>
 
-              {/* Right: Accept/Reject + Status Update Controls */}
               <div className="lg:col-span-5 border border-zinc-200 rounded-2xl p-5 sm:p-6 bg-white space-y-5">
                 <h2 className="font-display text-lg font-bold text-zinc-950">
                   Update Delivery Status
@@ -1120,16 +1190,22 @@ export function DeliveryBoyView({
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          const res = respondToDeliveryAssignment(selectedOrder.id, true);
-                          setActionFeedback({
-                            ok: res.ok,
-                            text: res.ok
-                              ? `Order ${selectedOrder.id} accepted.`
-                              : res.error || 'Failed to accept.',
-                          });
+                        disabled={actionBusy}
+                        onClick={async () => {
+                          setActionBusy(true);
+                          try {
+                            const res = await respondToDeliveryAssignment(selectedOrder.id, true);
+                            setActionFeedback({
+                              ok: res.ok,
+                              text: res.ok
+                                ? `Order ${selectedOrder.id} accepted.`
+                                : res.error || 'Failed to accept.',
+                            });
+                          } finally {
+                            setActionBusy(false);
+                          }
                         }}
-                        className="min-h-[42px] px-3 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 cursor-pointer"
+                        className="min-h-[42px] px-3 rounded-lg bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
                       >
                         Accept Order
                       </button>
@@ -1158,7 +1234,9 @@ export function DeliveryBoyView({
                             <div key={stage} className="space-y-2">
                               <button
                                 type="button"
-                                disabled={selectedOrder.deliveryStatus === 'Delivered'}
+                                disabled={
+                                  actionBusy || selectedOrder.deliveryStatus === 'Delivered'
+                                }
                                 onClick={() => setFailingOrderId(selectedOrder.id)}
                                 className={`min-h-[44px] w-full px-4 rounded-xl border text-left text-xs sm:text-sm font-semibold flex items-center justify-between cursor-pointer disabled:opacity-40 ${
                                   isCurrent
@@ -1182,24 +1260,30 @@ export function DeliveryBoyView({
                                   <div className="flex gap-2">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        const res = updateDeliveryStatusByRider(
-                                          selectedOrder.id,
-                                          'Failed',
-                                          failureReason
-                                        );
-                                        if (res.ok) {
-                                          setFailingOrderId(null);
-                                          setFailureReason('');
+                                      disabled={actionBusy}
+                                      onClick={async () => {
+                                        setActionBusy(true);
+                                        try {
+                                          const res = await updateDeliveryStatusByRider(
+                                            selectedOrder.id,
+                                            'Failed',
+                                            failureReason
+                                          );
+                                          if (res.ok) {
+                                            setFailingOrderId(null);
+                                            setFailureReason('');
+                                          }
+                                          setActionFeedback({
+                                            ok: res.ok,
+                                            text: res.ok
+                                              ? `Order ${selectedOrder.id} marked Failed.`
+                                              : res.error || 'Enter reason.',
+                                          });
+                                        } finally {
+                                          setActionBusy(false);
                                         }
-                                        setActionFeedback({
-                                          ok: res.ok,
-                                          text: res.ok
-                                            ? `Order ${selectedOrder.id} marked Failed.`
-                                            : res.error || 'Enter reason.',
-                                        });
                                       }}
-                                      className="min-h-[36px] px-3 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer"
+                                      className="min-h-[36px] px-3 rounded-lg bg-red-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                                     >
                                       Confirm Failed
                                     </button>
@@ -1222,25 +1306,31 @@ export function DeliveryBoyView({
                             key={stage}
                             type="button"
                             disabled={
-                              selectedOrder.deliveryStatus === 'Delivered' &&
-                              stage !== 'Delivered'
+                              actionBusy ||
+                              (selectedOrder.deliveryStatus === 'Delivered' &&
+                                stage !== 'Delivered')
                             }
-                            onClick={() => {
-                              const res = updateDeliveryStatusByRider(
-                                selectedOrder.id,
-                                stage
-                              );
-                              setActionFeedback({
-                                ok: res.ok,
-                                text: res.ok
-                                  ? stage === 'Delivered'
-                                    ? `Marked ${selectedOrder.id} as Delivered. Customer & Admin dashboards updated and ${formatINR(
-                                        selectedOrder.deliveryFee ??
-                                          currentDeliveryBoy.perDeliveryFee
-                                      )} credited.`
-                                    : `Updated ${selectedOrder.id} status to ${stage}.`
-                                  : res.error || 'Could not update status.',
-                              });
+                            onClick={async () => {
+                              setActionBusy(true);
+                              try {
+                                const res = await updateDeliveryStatusByRider(
+                                  selectedOrder.id,
+                                  stage
+                                );
+                                setActionFeedback({
+                                  ok: res.ok,
+                                  text: res.ok
+                                    ? stage === 'Delivered'
+                                      ? `Marked ${selectedOrder.id} as Delivered and credited ${formatINR(
+                                          selectedOrder.deliveryFee ??
+                                            currentDeliveryBoy.perDeliveryFee
+                                        )}.`
+                                      : `Updated ${selectedOrder.id} status to ${stage}.`
+                                    : res.error || 'Could not update status.',
+                                });
+                              } finally {
+                                setActionBusy(false);
+                              }
                             }}
                             className={`min-h-[44px] w-full px-4 rounded-xl border text-left text-xs sm:text-sm font-semibold flex items-center justify-between cursor-pointer disabled:opacity-40 ${
                               isCurrent
@@ -1260,13 +1350,13 @@ export function DeliveryBoyView({
                   <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 flex items-start gap-2.5">
                     <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
                     <div>
-                      <p className="font-semibold">Delivered & Synced</p>
+                      <p className="font-semibold">Delivered &amp; Synced</p>
                       <p className="mt-0.5">
-                        Customer account and Admin Dashboard show Delivered. Earning of{' '}
+                        Order marked Delivered. Earning of{' '}
                         {formatINR(
                           selectedOrder.deliveryFee ?? currentDeliveryBoy.perDeliveryFee
                         )}{' '}
-                        added to your daily and monthly totals.
+                        added to your totals.
                       </p>
                     </div>
                   </div>
@@ -1283,7 +1373,6 @@ export function DeliveryBoyView({
         </div>
       )}
 
-      {/* VIEW 3: DELIVERY HISTORY */}
       {portalTab === 'history' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

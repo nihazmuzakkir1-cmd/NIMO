@@ -1,10 +1,10 @@
-import { ArrowRight, CreditCard, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { ArrowRight, CreditCard, Lock, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import {
   calculateMemberCardDiscount,
+  calculateShipping,
   calculateUpiDiscount,
   formatINR,
-  MEMBER_CARD_PRICE,
 } from '../utils/format';
 import { ProductMedia } from './ProductMedia';
 
@@ -23,28 +23,39 @@ export function CartView({
     cart,
     cartCount,
     cartSubtotal,
-    cartShipping,
     storeSettings,
     activeMemberCard,
     pendingMemberCard,
+    memberCardConfig,
+    currentUser,
     updateCartQuantity,
     removeFromCart,
   } = useStore();
 
   const deliveryCharge = storeSettings.deliveryCharge ?? 0;
   const freeThreshold = storeSettings.freeDeliveryThreshold ?? 0;
+  const cartShipping = calculateShipping(cartSubtotal, deliveryCharge, freeThreshold);
   const remainingForFreeDelivery =
     deliveryCharge > 0 && freeThreshold > 0 && cartSubtotal < freeThreshold
       ? Math.max(0, freeThreshold - cartSubtotal)
       : 0;
 
+  const activePct =
+    activeMemberCard?.discountPercent || memberCardConfig.discountPercent || 10;
+  const cardPrice = memberCardConfig.price || 151;
   const cardDiscount = activeMemberCard
-    ? calculateMemberCardDiscount(cartSubtotal, true)
+    ? calculateMemberCardDiscount(cartSubtotal, true, activePct)
     : 0;
   const postCardSubtotal = Math.max(0, cartSubtotal - cardDiscount);
   const potentialUpiDiscount = calculateUpiDiscount(postCardSubtotal, 'UPI');
-  const potentialCardDiscount = calculateMemberCardDiscount(cartSubtotal, true);
+  const potentialCardDiscount = calculateMemberCardDiscount(
+    cartSubtotal,
+    true,
+    memberCardConfig.discountPercent || 10
+  );
   const estimatedTotal = Math.max(0, postCardSubtotal + cartShipping);
+
+  const isCustomerSignedIn = currentUser?.role === 'customer';
 
   if (cart.length === 0) {
     return (
@@ -60,7 +71,7 @@ export function CartView({
           <button
             type="button"
             onClick={onContinueShopping}
-            className="mt-6 min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-950 text-white text-sm font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="mt-6 min-h-[44px] px-6 py-2.5 rounded-xl bg-[#2874F0] text-white text-sm font-semibold hover:bg-[#1E5FCC] transition-colors cursor-pointer"
           >
             Browse Collection
           </button>
@@ -189,7 +200,9 @@ export function CartView({
             <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-xs text-emerald-950 space-y-0.5">
               <p className="font-semibold flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                <span>10% Member Discount Active ({activeMemberCard.memberId})</span>
+                <span>
+                  {activePct}% Member Discount Active ({activeMemberCard.memberId})
+                </span>
               </p>
               <p className="text-emerald-800">
                 Applied automatically across all items in your bag.
@@ -199,10 +212,10 @@ export function CartView({
             <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-amber-950">
-                  Card {pendingMemberCard.memberId} · Pending Admin Approval
+                  Card {pendingMemberCard.memberId} · Pending Verification
                 </p>
                 <p className="text-[11px] text-amber-900 mt-0.5">
-                  10% discount applies automatically on all items once Admin approves your card.
+                  {memberCardConfig.discountPercent}% discount applies automatically once verified.
                 </p>
               </div>
               <button
@@ -218,10 +231,12 @@ export function CartView({
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-950 flex items-center gap-1.5">
                   <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                  <span>Nimo Member Card · {formatINR(MEMBER_CARD_PRICE)}</span>
+                  <span>
+                    {memberCardConfig.cardName} · {formatINR(cardPrice)}
+                  </span>
                 </p>
                 <p className="text-[11px] text-zinc-500 mt-0.5">
-                  Save 10% ({formatINR(potentialCardDiscount)} on this bag) for 1 full year.
+                  Save {memberCardConfig.discountPercent}% ({formatINR(potentialCardDiscount)} on this bag) for {memberCardConfig.validityLabel || '1 Year'}.
                 </p>
               </div>
               <button
@@ -243,7 +258,7 @@ export function CartView({
             </div>
             {cardDiscount > 0 && (
               <div className="flex justify-between text-emerald-700">
-                <dt>Member Card (10% Auto)</dt>
+                <dt>Member Card ({activePct}% Auto)</dt>
                 <dd className="font-medium tabular-nums">-{formatINR(cardDiscount)}</dd>
               </div>
             )}
@@ -260,21 +275,26 @@ export function CartView({
           </dl>
 
           <p className="text-[11px] text-zinc-500">
-            All prices are inclusive of applicable GST.{' '}
-            {deliveryCharge === 0
-              ? 'Free shipping across Goalpara district (PIN 7831xx)'
-              : freeThreshold > 0
-                ? `Delivery ${formatINR(deliveryCharge)} (Free ${formatINR(freeThreshold)}+)`
-                : `Delivery charge ${formatINR(deliveryCharge)}`}{' '}
-            · 3% off on UPI.
+            All prices include GST. Coupons &amp; Bonus Wallet apply at checkout · 3% extra off on UPI.
           </p>
+
+          {!isCustomerSignedIn && (
+            <div className="flex items-start gap-2 text-[11px] text-[#1D4ED8] bg-[#EFF6FF] border border-blue-200 rounded-lg px-3 py-2">
+              <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>
+                Customer sign-in with Gmail or mobile number is required before placing an order.
+              </span>
+            </div>
+          )}
 
           <button
             type="button"
             onClick={onCheckout}
-            className="min-h-[48px] w-full px-5 py-3 rounded-xl bg-zinc-950 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-zinc-800 active:scale-[0.98] transition-all cursor-pointer"
+            className="min-h-[48px] w-full px-5 py-3 rounded-xl bg-[#FB641B] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-[#E55814] active:scale-[0.98] transition-all cursor-pointer"
           >
-            <span>Proceed to Checkout</span>
+            <span>
+              {isCustomerSignedIn ? 'Proceed to Checkout' : 'Sign In & Checkout'}
+            </span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </aside>

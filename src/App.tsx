@@ -1,25 +1,86 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AccountView } from './components/AccountView';
+import { AdminLoginView } from './components/AdminLoginView';
 import { AdminView } from './components/AdminView';
 import { CartView } from './components/CartView';
 import { CheckoutView } from './components/CheckoutView';
 import { DeliveryBoyView } from './components/DeliveryBoyView';
 import { HomeView } from './components/HomeView';
-import { LiveSellView } from './components/LiveSellView';
+import { LuckyWheelView } from './components/LuckyWheelView';
 import { MemberCardView } from './components/MemberCardView';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
 import { NimoLogo } from './components/NimoLogo';
 import { OrdersView } from './components/OrdersView';
 import { ProductDetailView } from './components/ProductDetailView';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
+import { ReelsView } from './components/ReelsView';
 import { ReferralView } from './components/ReferralView';
 import { ShopView } from './components/ShopView';
 import { SupportView } from './components/SupportView';
+import { WishlistView } from './components/WishlistView';
 import { StoreProvider, useStore } from './context/StoreContext';
-import { AppView, MemberCard, Order, Product } from './types/store';
+import { AppView, Product } from './types/store';
 
-const DEVICE_ORDER_IDS_KEY = 'nimo_device_order_ids_v1';
-const DEVICE_CARD_IDS_KEY = 'nimo_device_card_ids_v1';
+function resolveInitialRoute(): {
+  initialView: AppView;
+  productId: string | null;
+  reelId: string | null;
+  recoveryToken: string | null;
+} {
+  try {
+    const rawPath = window.location.pathname || '/';
+    const path = rawPath.toLowerCase().replace(/\/+$/, '') || '/';
+    const rawHashParts = (window.location.hash || '').replace(/^#/, '').split('?');
+    const rawHash = rawHashParts[0] || '';
+    const hashQuery = rawHashParts[1] || '';
+    const hash = rawHash.toLowerCase().replace(/\/+$/, '') || '/';
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(hashQuery);
+    const productParam = params.get('product');
+    const reelParam = params.get('reel');
+    const recoveryTokenParam = params.get('recoveryToken') || hashParams.get('recoveryToken');
+
+    if (
+      path === '/admin/login' ||
+      hash === '/admin/login' ||
+      hash === 'admin-login' ||
+      hash === '/admin-login' ||
+      Boolean(recoveryTokenParam)
+    ) {
+      return {
+        initialView: 'admin-login',
+        productId: null,
+        reelId: null,
+        recoveryToken: recoveryTokenParam,
+      };
+    }
+    if (
+      path === '/admin' ||
+      path.startsWith('/admin/') ||
+      hash === '/admin' ||
+      hash.startsWith('/admin/') ||
+      hash === 'admin'
+    ) {
+      return { initialView: 'admin', productId: null, reelId: null, recoveryToken: null };
+    }
+    if (path === '/signup' || params.has('ref')) {
+      return { initialView: 'account', productId: null, reelId: null, recoveryToken: null };
+    }
+    if (reelParam || path === '/reels' || hash === '/reels') {
+      return { initialView: 'reels', productId: null, reelId: reelParam, recoveryToken: null };
+    }
+    if (productParam) {
+      return { initialView: 'product', productId: productParam, reelId: null, recoveryToken: null };
+    }
+    if (path === '/wheel' || hash === '/wheel') {
+      return { initialView: 'wheel', productId: null, reelId: null, recoveryToken: null };
+    }
+  } catch {
+    // Ignore malformed URLs
+  }
+  return { initialView: 'home', productId: null, reelId: null, recoveryToken: null };
+}
 
 function StoreShell() {
   const {
@@ -27,147 +88,203 @@ function StoreShell() {
     products,
     cartCount,
     storeSettings,
+    memberCardConfig,
     activeMemberCard,
     currentUser,
-    pendingReferralCode,
+    isAdmin,
+    pendingAuthRedirect,
+    setPendingAuthRedirect,
     recordProductView,
   } = useStore();
-  const [view, setView] = useState<AppView>(() => {
-    try {
-      const path = window.location.pathname.toLowerCase();
-      const hasRef = new URLSearchParams(window.location.search).has('ref');
-      if (path === '/signup' || hasRef) return 'account';
-    } catch {
-      // Ignore URL errors
-    }
-    return 'home';
-  });
-  const [accountInitialMode, setAccountInitialMode] = useState<'login' | 'register'>(() => {
-    try {
-      const path = window.location.pathname.toLowerCase();
-      const hasRef = new URLSearchParams(window.location.search).has('ref');
-      if (path === '/signup' || hasRef) return 'register';
-    } catch {
-      // Ignore URL errors
-    }
-    return 'login';
-  });
-  const [adminInitialTab, setAdminInitialTab] = useState<'overview' | 'cards'>('overview');
-  const [deliveryAuthMode, setDeliveryAuthMode] = useState<'login' | 'register'>('login');
+
+  const initialRoute = resolveInitialRoute();
+  const [view, setView] = useState<AppView>(initialRoute.initialView);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(initialRoute.productId);
+  const [selectedReelId, setSelectedReelId] = useState<string | null>(initialRoute.reelId);
+  const [recoveryToken, setRecoveryToken] = useState<string | null>(initialRoute.recoveryToken);
+  const [deliveryAuthMode, setDeliveryAuthMode] = useState<'login' | 'register'>('login');
+  const [adminNotice, setAdminNotice] = useState<string | null>(null);
+  const [splashDone, setSplashDone] = useState(false);
 
+  // Brief branded PWA launch splash screen
   useEffect(() => {
-    if (!isReady) return;
-    if (pendingReferralCode && !currentUser) {
-      setAccountInitialMode('register');
-    }
-  }, [isReady, pendingReferralCode, currentUser]);
+    const timer = window.setTimeout(() => setSplashDone(true), 450);
+    return () => window.clearTimeout(timer);
+  }, []);
 
-  const [deviceOrderIds, setDeviceOrderIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(DEVICE_ORDER_IDS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [deviceCardIds, setDeviceCardIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(DEVICE_CARD_IDS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
-
+  // Scroll to top when view or active product changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [view, selectedProductId]);
 
-  const navigate = (nextView: AppView) => {
-    if (nextView === 'admin') {
-      setAdminInitialTab('overview');
+  // Complete pending redirect (e.g., Guest pressed Buy Now / Checkout -> Sign In -> Checkout)
+  useEffect(() => {
+    if (currentUser?.role === 'customer' && pendingAuthRedirect) {
+      const target = pendingAuthRedirect;
+      setPendingAuthRedirect(null);
+      setView(target);
     }
-    setView(nextView);
-  };
+  }, [currentUser, pendingAuthRedirect, setPendingAuthRedirect]);
+
+  // Support Android hardware back button, clean /admin/login URL, & /#/admin/login hash navigation
+  const navigate = useCallback(
+    (nextView: AppView, opts?: { replace?: boolean }) => {
+      setView(nextView);
+      try {
+        const nextUrl =
+          nextView === 'admin-login'
+            ? '/admin/login'
+            : nextView === 'admin'
+              ? '/admin'
+              : nextView === 'reels'
+                ? '/reels'
+                : nextView === 'wheel'
+                  ? '/wheel'
+                  : '/';
+        const statePayload = {
+          view: nextView,
+          productId: nextView === 'product' ? selectedProductId : null,
+          reelId: nextView === 'reels' ? selectedReelId : null,
+        };
+        if (opts?.replace) {
+          window.history.replaceState(statePayload, '', nextUrl);
+        } else {
+          window.history.pushState(statePayload, '', nextUrl);
+        }
+      } catch {
+        // History API optional fallback
+      }
+    },
+    [selectedProductId, selectedReelId]
+  );
+
+  useEffect(() => {
+    const handlePopState = (e: PopStateEvent) => {
+      const parsed = resolveInitialRoute();
+      if (parsed.initialView === 'admin-login' || parsed.initialView === 'admin') {
+        setView(parsed.initialView);
+        setRecoveryToken(parsed.recoveryToken);
+        return;
+      }
+      const st = e.state as {
+        view?: AppView;
+        productId?: string | null;
+        reelId?: string | null;
+      } | null;
+      if (st?.view) {
+        setView(st.view);
+        if (st.productId !== undefined) setSelectedProductId(st.productId);
+        if (st.reelId !== undefined) setSelectedReelId(st.reelId);
+        return;
+      }
+      setView(parsed.initialView);
+      setSelectedProductId(parsed.productId);
+      setSelectedReelId(parsed.reelId);
+      setRecoveryToken(parsed.recoveryToken);
+    };
+    const handleHashChange = () => {
+      const parsed = resolveInitialRoute();
+      setView(parsed.initialView);
+      if (parsed.productId !== undefined) setSelectedProductId(parsed.productId);
+      if (parsed.reelId !== undefined) setSelectedReelId(parsed.reelId);
+      setRecoveryToken(parsed.recoveryToken);
+    };
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('hashchange', handleHashChange);
+    };
+  }, []);
+
+  // Mandatory Customer Sign In gate before Checkout / Buy Now
+  const goToCheckout = useCallback(() => {
+    if (currentUser?.role === 'customer') {
+      navigate('checkout');
+      return;
+    }
+    setPendingAuthRedirect('checkout');
+    navigate('account');
+  }, [currentUser, navigate, setPendingAuthRedirect]);
 
   const handleSelectProduct = (product: Product) => {
     recordProductView(product.id);
     setSelectedProductId(product.id);
     setView('product');
+    try {
+      window.history.pushState(
+        { view: 'product', productId: product.id },
+        '',
+        `/?product=${encodeURIComponent(product.id)}`
+      );
+    } catch {
+      // Ignore history error
+    }
   };
 
   const handleBrowseCategory = (category: string) => {
     setSelectedCategory(category);
     setSearchQuery('');
-    setView('shop');
+    navigate('shop');
   };
 
   const handleSubmitSearch = (q: string) => {
     setSearchQuery(q);
     setSelectedCategory('All');
-    setView('shop');
+    navigate('shop');
   };
 
-  const handleOrderConfirmed = (order: Order) => {
-    setDeviceOrderIds((prev) => {
-      const updated = [order.id, ...prev.filter((id) => id !== order.id)];
-      try {
-        localStorage.setItem(DEVICE_ORDER_IDS_KEY, JSON.stringify(updated));
-      } catch {
-        // Ignore storage error
-      }
-      return updated;
-    });
-  };
+  const activeProduct = products.find((p) => p.id === selectedProductId) || products[0];
 
-  const handleCardPurchased = (card: MemberCard) => {
-    setDeviceCardIds((prev) => {
-      const updated = [card.id, ...prev.filter((id) => id !== card.id)];
-      try {
-        localStorage.setItem(DEVICE_CARD_IDS_KEY, JSON.stringify(updated));
-      } catch {
-        // Ignore storage error
-      }
-      return updated;
-    });
-  };
+  const isPrivateAdminScreen = view === 'admin' || view === 'admin-login';
 
-  const activeProduct =
-    products.find((p) => p.id === selectedProductId) || products[0];
-
-  if (!isReady) {
+  if (!isReady || (!splashDone && !isPrivateAdminScreen)) {
     return (
-      <div className="min-h-screen bg-white flex items-center justify-center p-6">
-        <div className="text-center space-y-3">
-          <NimoLogo />
-          <p className="text-xs text-slate-500">Loading Nimo store...</p>
+      <div className="min-h-screen bg-[#2874F0] text-white flex flex-col items-center justify-center p-6">
+        <div className="text-center space-y-4">
+          <div className="inline-flex items-center justify-center px-6 py-4 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 shadow-lg">
+            <NimoLogo tone="light" size="lg" />
+          </div>
+          <p className="text-xs font-semibold tracking-wider uppercase text-blue-100">
+            Goalpara&apos;s Contemporary Fashion Store
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-950 pb-[54px] md:pb-0">
-      <Navbar
-        currentView={view}
-        cartCount={cartCount}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onSubmitSearch={handleSubmitSearch}
-        onSelectProduct={handleSelectProduct}
-        onNavigate={navigate}
-      />
+    <div
+      className={`min-h-screen flex flex-col bg-white text-slate-950 ${
+        isPrivateAdminScreen ? '' : 'pb-[56px] md:pb-0'
+      }`}
+    >
+      {!isPrivateAdminScreen && (
+        <Navbar
+          currentView={view}
+          cartCount={cartCount}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSubmitSearch={handleSubmitSearch}
+          onSelectProduct={handleSelectProduct}
+          onNavigate={(next) => navigate(next)}
+        />
+      )}
+
+      {!isPrivateAdminScreen && <PWAInstallPrompt />}
 
       <main className="flex-1">
         {view === 'home' && (
           <HomeView
             onSelectProduct={handleSelectProduct}
             onBrowseCategory={handleBrowseCategory}
-            onOpenLiveSell={() => navigate('live')}
+            onOpenReels={(reelId) => {
+              setSelectedReelId(reelId || null);
+              navigate('reels');
+            }}
+            onOpenWheel={() => navigate('wheel')}
             onOpenMemberCard={() => navigate('card')}
             onOpenRefer={() => navigate('refer')}
             onOpenShop={() => {
@@ -175,6 +292,7 @@ function StoreShell() {
               setSearchQuery('');
               navigate('shop');
             }}
+            onOpenAdminLogin={() => navigate('admin-login')}
           />
         )}
 
@@ -188,40 +306,40 @@ function StoreShell() {
           />
         )}
 
-        {view === 'live' && (
-          <LiveSellView
+        {view === 'reels' && (
+          <ReelsView
+            initialReelId={selectedReelId}
             onSelectProduct={handleSelectProduct}
-            onBrowseShop={() => {
-              setSelectedCategory('All');
-              navigate('shop');
-            }}
-            onGoToCart={() => navigate('cart')}
-            onOrderNow={() => navigate('checkout')}
+            onNavigate={(next) => navigate(next)}
+          />
+        )}
+
+        {view === 'wheel' && <LuckyWheelView onNavigate={(next) => navigate(next)} />}
+
+        {view === 'wishlist' && (
+          <WishlistView
+            onSelectProduct={handleSelectProduct}
+            onNavigate={(next) => navigate(next)}
           />
         )}
 
         {view === 'card' && (
           <MemberCardView
-            deviceCardIds={deviceCardIds}
-            onCardPurchased={handleCardPurchased}
             onStartShopping={() => {
               setSelectedCategory('All');
               navigate('shop');
             }}
-            onOpenAdminCards={() => {
-              setAdminInitialTab('cards');
-              setView('admin');
+            onRequireLogin={() => {
+              setPendingAuthRedirect('card');
+              navigate('account');
             }}
           />
         )}
 
         {view === 'refer' && (
           <ReferralView
-            onNavigate={navigate}
-            onOpenAuth={(mode) => {
-              setAccountInitialMode(mode);
-              navigate('account');
-            }}
+            onNavigate={(next) => navigate(next)}
+            onOpenAuth={() => navigate('account')}
           />
         )}
 
@@ -231,7 +349,7 @@ function StoreShell() {
             product={activeProduct}
             onBack={() => navigate('shop')}
             onGoToCart={() => navigate('cart')}
-            onBuyNow={() => navigate('checkout')}
+            onBuyNow={goToCheckout}
             onSelectProduct={handleSelectProduct}
             onBrowseCategory={handleBrowseCategory}
           />
@@ -239,7 +357,7 @@ function StoreShell() {
 
         {view === 'cart' && (
           <CartView
-            onCheckout={() => navigate('checkout')}
+            onCheckout={goToCheckout}
             onContinueShopping={() => navigate('shop')}
             onOpenMemberCard={() => navigate('card')}
           />
@@ -247,19 +365,21 @@ function StoreShell() {
 
         {view === 'checkout' && (
           <CheckoutView
-            deviceCardIds={deviceCardIds}
             onBackToCart={() => navigate('cart')}
-            onOrderConfirmed={handleOrderConfirmed}
+            onOrderConfirmed={() => {
+              // Orders are scoped and persisted securely per customer in SQLite
+            }}
             onViewOrders={() => navigate('orders')}
             onContinueShopping={() => navigate('shop')}
             onOpenMemberCard={() => navigate('card')}
+            onRequireCustomerLogin={goToCheckout}
           />
         )}
 
         {view === 'orders' && (
           <OrdersView
-            deviceOrderIds={deviceOrderIds}
             onStartShopping={() => navigate('shop')}
+            onOpenLogin={() => navigate('account')}
           />
         )}
 
@@ -271,12 +391,11 @@ function StoreShell() {
           />
         )}
 
-        {view === 'support' && <SupportView deviceOrderIds={deviceOrderIds} />}
+        {view === 'support' && <SupportView />}
 
         {view === 'account' && (
           <AccountView
-            initialMode={accountInitialMode}
-            onNavigate={navigate}
+            onNavigate={(next) => navigate(next)}
             onSelectProduct={handleSelectProduct}
             onOpenDeliveryPortal={(mode = 'login') => {
               setDeliveryAuthMode(mode);
@@ -285,10 +404,67 @@ function StoreShell() {
           />
         )}
 
-        {view === 'admin' && <AdminView key={adminInitialTab} initialTab={adminInitialTab} />}
+        {view === 'admin-login' &&
+          (isAdmin ? (
+            <AdminView
+              onNavigate={(next) => navigate(next)}
+              onAdminLoggedOut={() => {
+                setAdminNotice('You have securely logged out of the Admin Dashboard.');
+                navigate('admin-login', { replace: true });
+              }}
+            />
+          ) : (
+            <AdminLoginView
+              noticeMessage={adminNotice}
+              recoveryToken={recoveryToken}
+              onClearRecoveryToken={() => {
+                setRecoveryToken(null);
+                try {
+                  window.history.replaceState({ view: 'admin-login' }, '', '/admin/login');
+                } catch {
+                  // Ignore history error
+                }
+              }}
+              onNavigate={(next) => {
+                setAdminNotice(null);
+                setRecoveryToken(null);
+                navigate(next);
+              }}
+            />
+          ))}
+
+        {view === 'admin' &&
+          (isAdmin ? (
+            <AdminView
+              onNavigate={(next) => navigate(next)}
+              onAdminLoggedOut={() => {
+                setAdminNotice('You have securely logged out of the Admin Dashboard.');
+                navigate('admin-login', { replace: true });
+              }}
+            />
+          ) : (
+            <AdminLoginView
+              noticeMessage={adminNotice}
+              recoveryToken={recoveryToken}
+              onClearRecoveryToken={() => {
+                setRecoveryToken(null);
+                try {
+                  window.history.replaceState({ view: 'admin-login' }, '', '/admin/login');
+                } catch {
+                  // Ignore history error
+                }
+              }}
+              onNavigate={(next) => {
+                setAdminNotice(null);
+                setRecoveryToken(null);
+                navigate(next);
+              }}
+            />
+          ))}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
+      {!isPrivateAdminScreen && (
+        <footer className="border-t border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div>
             <NimoLogo />
@@ -311,17 +487,29 @@ function StoreShell() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('live')}
+              onClick={() => {
+                setSelectedReelId(null);
+                navigate('reels');
+              }}
               className="hover:text-[#2874F0] cursor-pointer"
             >
-              Live Sell
+              Product Reels
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('wheel')}
+              className="hover:text-[#2874F0] cursor-pointer"
+            >
+              Spin &amp; Win
             </button>
             <button
               type="button"
               onClick={() => navigate('card')}
               className="hover:text-[#2874F0] cursor-pointer"
             >
-              {activeMemberCard ? 'My Member Card' : 'Offer Card (₹151)'}
+              {activeMemberCard
+                ? 'My Member Card'
+                : `${memberCardConfig.cardName} (${storeSettings ? `₹${memberCardConfig.price}` : '₹151'})`}
             </button>
             <button
               type="button"
@@ -354,22 +542,18 @@ function StoreShell() {
             >
               Customer Support
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('admin')}
-              className="hover:text-[#2874F0] cursor-pointer"
-            >
-              Admin Portal
-            </button>
           </div>
         </div>
-      </footer>
+        </footer>
+      )}
 
-      <MobileBottomNav
-        currentView={view}
-        cartCount={cartCount}
-        onNavigate={navigate}
-      />
+      {!isPrivateAdminScreen && (
+        <MobileBottomNav
+          currentView={view}
+          cartCount={cartCount}
+          onNavigate={(next) => navigate(next)}
+        />
+      )}
     </div>
   );
 }

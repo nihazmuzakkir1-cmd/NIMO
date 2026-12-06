@@ -1,4 +1,4 @@
-import { Home, LayoutGrid, Package, ShoppingCart, User } from 'lucide-react';
+import { Heart, Home, LayoutGrid, ShoppingCart, User } from 'lucide-react';
 import { AppView } from '../types/store';
 
 interface MobileBottomNavProps {
@@ -20,15 +20,15 @@ export function MobileBottomNav({
   }[] = [
     { label: 'Home', view: 'home', icon: Home },
     { label: 'Categories', view: 'shop', icon: LayoutGrid },
-    { label: 'Cart', view: 'cart', icon: ShoppingCart, badge: cartCount },
-    { label: 'Orders', view: 'orders', icon: Package },
+    { label: 'Wishlist', view: 'wishlist', icon: Heart },
     { label: 'Account', view: 'account', icon: User },
+    { label: 'Cart', view: 'cart', icon: ShoppingCart, badge: cartCount },
   ];
 
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[54px] bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 shadow-[0_-2px_10px_rgba(15,23,42,0.05)]"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[56px] bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 shadow-[0_-2px_10px_rgba(15,23,42,0.05)]"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="grid grid-cols-5 h-full items-center">
@@ -38,9 +38,10 @@ export function MobileBottomNav({
             currentView === tab.view ||
             (tab.view === 'shop' && currentView === 'product') ||
             (tab.view === 'account' &&
-              (currentView === 'admin' ||
+              (currentView === 'orders' ||
                 currentView === 'support' ||
                 currentView === 'delivery' ||
+                currentView === 'wheel' ||
                 currentView === 'card' ||
                 currentView === 'refer'));
 

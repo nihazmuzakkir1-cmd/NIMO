@@ -18,9 +18,29 @@ export function formatDateIN(isoDate: string): string {
   }
 }
 
+export function normalizeIndianMobile(mobile: string): string {
+  const trimmed = mobile.trim();
+  if (!trimmed) return '';
+  const stripped = trimmed.replace(/[\s\-().]/g, '').replace(/^\+/, '');
+  if (!/^\d+$/.test(stripped)) return '';
+  if (stripped.length === 12 && stripped.startsWith('91')) {
+    return stripped.slice(2);
+  }
+  if (stripped.length === 11 && stripped.startsWith('0')) {
+    return stripped.slice(1);
+  }
+  return stripped;
+}
+
 export function isValidIndianMobile(mobile: string): boolean {
-  const cleaned = mobile.replace(/\s+/g, '').replace(/^\+91/, '');
-  return /^[6-9]\d{9}$/.test(cleaned);
+  const normalized = normalizeIndianMobile(mobile);
+  return /^[6-9]\d{9}$/.test(normalized);
+}
+
+export function isValidEmailAddress(email: string): boolean {
+  const trimmed = email.trim().toLowerCase();
+  if (!trimmed || trimmed.length > 254) return false;
+  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(trimmed);
 }
 
 export function isValidIndianPinCode(pin: string): boolean {
@@ -165,9 +185,17 @@ export function isSafeImageSource(url: string): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (trimmed.startsWith('idb-img://')) return true;
-  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/aistudio/')) return true;
+  if (
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/assets/aistudio/') ||
+    trimmed.startsWith('/uploads/')
+  ) {
+    return true;
+  }
   if (trimmed.startsWith('svg:')) return true;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
@@ -178,16 +206,18 @@ export function isSafeImageSource(url: string): boolean {
 
 export function isSafeExternalUrl(url: string): boolean {
   if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/uploads/')) return true;
   try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === 'https:';
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
   }
 }
 
 export function getYouTubeEmbedUrl(url: string): string | null {
-  if (!isSafeExternalUrl(url)) return null;
+  if (!isSafeExternalUrl(url) || url.trim().startsWith('/uploads/')) return null;
   try {
     const parsed = new URL(url.trim());
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
@@ -215,8 +245,12 @@ export function getYouTubeEmbedUrl(url: string): string | null {
 
 export function isDirectVideoUrl(url: string): boolean {
   if (!isSafeExternalUrl(url)) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/uploads/') && /\.(mp4|webm|mov|m4v)$/i.test(trimmed)) {
+    return true;
+  }
   try {
-    const parsed = new URL(url.trim());
+    const parsed = new URL(trimmed);
     return /\.(mp4|webm|mov|m4v)$/i.test(parsed.pathname);
   } catch {
     return false;
@@ -250,21 +284,21 @@ export function validateUpiTransaction(
     return {
       valid: false,
       normalized,
-      reason: 'Invalid transaction ID. Enter a valid 12-digit UTR or 12–35 character UPI reference.',
+      reason:
+        'Invalid transaction ID. Enter a valid 12-digit UTR or 12–35 character UPI reference.',
     };
   }
 
-  // Must contain at least 6 digits (blocks pure word strings like TESTTRANSACTION)
   const digitCount = (normalized.match(/\d/g) || []).length;
   if (digitCount < 6) {
     return {
       valid: false,
       normalized,
-      reason: 'Invalid transaction format. A valid UPI UTR must contain numeric reference digits.',
+      reason:
+        'Invalid transaction format. A valid UPI UTR must contain numeric reference digits.',
     };
   }
 
-  // Reject repeating single character (e.g. 000000000000, 111111111111)
   if (/^([A-Z0-9])\1+$/.test(normalized)) {
     return {
       valid: false,
@@ -281,7 +315,6 @@ export function validateUpiTransaction(
     };
   }
 
-  // Check duplicate across active (non-cancelled) orders
   const duplicate = existingOrders.find(
     (o) =>
       o.id !== currentOrderId &&
@@ -314,15 +347,16 @@ export const MEMBER_CARD_DISCOUNT_RATE = 0.1;
 
 export function calculateMemberCardDiscount(
   subtotal: number,
-  hasValidCard: boolean
+  hasValidCard: boolean,
+  discountPercent = 10
 ): number {
-  if (subtotal <= 0 || !hasValidCard) return 0;
-  return Math.round(subtotal * MEMBER_CARD_DISCOUNT_RATE);
+  if (subtotal <= 0 || !hasValidCard || discountPercent <= 0) return 0;
+  return Math.round(subtotal * (Math.min(100, discountPercent) / 100));
 }
 
 export function calculateUpiDiscount(
   subtotal: number,
-  paymentMethod: 'COD' | 'UPI'
+  paymentMethod: 'COD' | 'UPI' | 'CARD' | 'NETBANKING'
 ): number {
   if (subtotal <= 0 || paymentMethod !== 'UPI') return 0;
   return Math.round(subtotal * UPI_DISCOUNT_RATE);
@@ -372,7 +406,6 @@ export function addOneYearIsoDate(issueDate: string): string {
   const year = Number(match[1]) + 1;
   const month = Number(match[2]);
   const day = Number(match[3]);
-  // Handle Feb 29 -> Feb 28 on non-leap target years
   const daysInTargetMonth = new Date(year, month, 0).getDate();
   const clampedDay = Math.min(day, daysInTargetMonth);
   return `${year}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
@@ -393,7 +426,7 @@ export function isMemberCardCurrentlyValid(
   if (card.status !== 'Active') {
     return {
       valid: false,
-      reason: 'This card is awaiting Admin activation and ₹151 confirmation.',
+      reason: 'This card is awaiting Admin activation and confirmation.',
     };
   }
   if (card.paymentStatus === 'Payment Not Received') {
@@ -415,4 +448,20 @@ export function isMemberCardCurrentlyValid(
     };
   }
   return { valid: true };
+}
+
+export function buildProductShareUrl(productId: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://nimofashion.in';
+  return `${origin}/?product=${encodeURIComponent(productId)}`;
+}
+
+export function buildReelShareUrl(reelId: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://nimofashion.in';
+  return `${origin}/?reel=${encodeURIComponent(reelId)}`;
 }

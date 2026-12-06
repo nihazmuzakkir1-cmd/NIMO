@@ -7,40 +7,37 @@ import {
   formatWhatsAppHref,
 } from '../utils/format';
 
-interface SupportViewProps {
-  deviceOrderIds?: string[];
-}
+export function SupportView() {
+  const { currentUser, customerOrders, tickets, storeSettings, submitSupportTicket } =
+    useStore();
 
-export function SupportView({ deviceOrderIds = [] }: SupportViewProps) {
-  const { currentUser, orders, tickets, storeSettings, submitSupportTicket } = useStore();
-
-  const availableOrderIds = orders
-    .filter(
-      (o) =>
-        (currentUser && o.customerId === currentUser.id) ||
-        deviceOrderIds.includes(o.id)
-    )
-    .map((o) => o.id);
+  const availableOrderIds = customerOrders.map((o) => o.id);
 
   const [name, setName] = useState(currentUser?.name || '');
   const [contact, setContact] = useState(currentUser?.phone || currentUser?.email || '');
   const [orderId, setOrderId] = useState('');
   const [topic, setTopic] = useState('Order & Delivery');
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedTicketId, setSubmittedTicketId] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = submitSupportTicket({ name, contact, orderId, topic, message });
-    if (!res.ok || !res.ticket) {
-      setError(res.error || 'Could not submit inquiry.');
-      return;
+    setSubmitting(true);
+    try {
+      const res = await submitSupportTicket({ name, contact, orderId, topic, message });
+      if (!res.ok || !res.ticket) {
+        setError(res.error || 'Could not submit inquiry.');
+        return;
+      }
+      setSubmittedTicketId(res.ticket.id);
+      setMessage('');
+      setOrderId('');
+    } finally {
+      setSubmitting(false);
     }
-    setSubmittedTicketId(res.ticket.id);
-    setMessage('');
-    setOrderId('');
   };
 
   return (
@@ -55,7 +52,6 @@ export function SupportView({ deviceOrderIds = [] }: SupportViewProps) {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Direct Contact Channels & FAQs */}
         <div className="lg:col-span-5 space-y-6">
           <div className="border border-zinc-200 rounded-2xl p-5 space-y-4 bg-stone-50">
             <h2 className="font-display text-lg font-bold text-zinc-950">
@@ -137,7 +133,6 @@ export function SupportView({ deviceOrderIds = [] }: SupportViewProps) {
           </div>
         </div>
 
-        {/* Support Form */}
         <div className="lg:col-span-7 space-y-6">
           <form
             onSubmit={handleSubmit}
@@ -197,8 +192,8 @@ export function SupportView({ deviceOrderIds = [] }: SupportViewProps) {
                   onChange={(e) => setTopic(e.target.value)}
                   className="w-full min-h-[44px] px-3 py-2 text-sm border border-zinc-300 rounded-lg bg-white focus:outline-none focus:border-zinc-950"
                 >
-                  <option>Order & Delivery</option>
-                  <option>Size & Fit Help</option>
+                  <option>Order &amp; Delivery</option>
+                  <option>Size &amp; Fit Help</option>
                   <option>Return or Exchange</option>
                   <option>Cash on Delivery Query</option>
                   <option>Other</option>
@@ -263,9 +258,10 @@ export function SupportView({ deviceOrderIds = [] }: SupportViewProps) {
 
             <button
               type="submit"
-              className="min-h-[48px] w-full sm:w-auto px-6 py-2.5 rounded-xl bg-zinc-950 text-white text-sm font-semibold hover:bg-zinc-800 transition-colors cursor-pointer"
+              disabled={submitting}
+              className="min-h-[48px] w-full sm:w-auto px-6 py-2.5 rounded-xl bg-zinc-950 text-white text-sm font-semibold hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              Submit Inquiry
+              {submitting ? 'Submitting...' : 'Submit Inquiry'}
             </button>
           </form>
 

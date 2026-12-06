@@ -53,12 +53,17 @@ export interface ShippingAddress {
   pinCode: string;
 }
 
-export type PaymentMethod = 'COD' | 'UPI';
+export type PaymentMethod = 'COD' | 'UPI' | 'CARD' | 'NETBANKING';
+export type UpiAppChoice = 'gpay' | 'phonepe' | 'paytm' | 'other';
+export type PaymentGatewayProvider = 'razorpay' | 'cashfree';
 export type PaymentStatus =
   | 'Pay on Delivery'
   | 'Pending Verification'
   | 'Verified & Paid'
-  | 'Payment Not Received';
+  | 'Payment Not Received'
+  | 'Refunded'
+  | 'Partially Refunded'
+  | 'Failed';
 export type OrderStatus =
   | 'Confirmed'
   | 'Packed'
@@ -77,6 +82,72 @@ export type DeliveryAssignmentStatus =
   | 'Failed'
   | 'Rejected';
 
+export type PaymentTransactionStatus =
+  | 'created'
+  | 'pending'
+  | 'captured'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded'
+  | 'partially_refunded';
+
+export interface PaymentMethodsConfig {
+  upi: boolean;
+  gpay: boolean;
+  phonepe: boolean;
+  paytm: boolean;
+  otherUpi: boolean;
+  card: boolean;
+  netbanking: boolean;
+  cod: boolean;
+  manualUpiQr: boolean;
+}
+
+export interface PaymentSettingsPublic {
+  activeGateway: PaymentGatewayProvider;
+  gatewayMode: 'test' | 'live';
+  razorpayKeyId: string;
+  razorpayConfigured: boolean;
+  razorpayWebhookConfigured: boolean;
+  cashfreeAppId: string;
+  cashfreeConfigured: boolean;
+  cashfreeWebhookConfigured: boolean;
+  methods: PaymentMethodsConfig;
+  configSource: {
+    razorpayEnv: boolean;
+    cashfreeEnv: boolean;
+  };
+  razorpaySecretHint?: string;
+  razorpayWebhookHint?: string;
+  cashfreeSecretHint?: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  checkoutIntentId: string;
+  orderId?: string;
+  customerId: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  gateway: PaymentGatewayProvider | 'manual_upi' | 'cod';
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
+  method: PaymentMethod;
+  subMethod?: string;
+  upiVpa?: string;
+  amount: number;
+  currency: string;
+  status: PaymentTransactionStatus;
+  failureReason?: string;
+  refundId?: string;
+  refundAmount?: number;
+  refundStatus?: 'pending' | 'processed' | 'failed';
+  receiptNumber?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Order {
   id: string;
   customerId: string | null;
@@ -85,6 +156,10 @@ export interface Order {
   subtotal: number;
   memberCardId?: string;
   memberCardDiscountAmount?: number;
+  couponCode?: string;
+  couponDiscountAmount?: number;
+  offerTitle?: string;
+  offerDiscountAmount?: number;
   bonusUsedAmount?: number;
   discountAmount?: number;
   shippingFee: number;
@@ -93,16 +168,29 @@ export interface Order {
   referralRecordId?: string;
   address: ShippingAddress;
   paymentMethod: PaymentMethod;
+  paymentSubMethod?: string;
+  paymentGateway?: PaymentGatewayProvider | 'manual_upi' | 'cod';
   paymentStatus: PaymentStatus;
+  paymentTransactionId?: string;
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
+  paymentReceiptNumber?: string;
+  paidAt?: string;
+  refundStatus?: 'none' | 'pending' | 'processed' | 'failed';
+  refundAmount?: number;
+  refundId?: string;
+  refundedAt?: string;
   upiTransactionId?: string;
   trackingCourier?: string;
   trackingNumber?: string;
+  estimatedDeliveryDate?: string;
   videoUrl?: string;
   uploadedVideoName?: string;
   status: OrderStatus;
   assignedDeliveryBoyId?: string;
   assignedDeliveryBoyCode?: string;
   assignedDeliveryBoyName?: string;
+  assignedDeliveryBoyPhone?: string;
   deliveryStatus?: DeliveryAssignmentStatus;
   deliveryFee?: number;
   deliveryAssignedAt?: string;
@@ -143,23 +231,133 @@ export interface MemberCard {
   updatedAt: string;
 }
 
+export interface MembershipCardConfig {
+  cardName: string;
+  subtitle: string;
+  price: number;
+  discountPercent: number;
+  validityLabel: string;
+  eligibilityNote: string;
+  benefits: string[];
+}
+
+export type CouponStatus = 'UNUSED' | 'USED' | 'EXPIRED' | 'CANCELLED';
+
+export interface Offer {
+  id: string;
+  name: string;
+  description: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  maxDiscountAmount?: number;
+  minOrderAmount: number;
+  startsAt: string;
+  expiresAt: string;
+  eligibleProductIds: string[];
+  eligibleMemberCardIds: string[];
+  eligibleCustomerIds: string[];
+  active: boolean;
+  redeemedCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  source: 'lucky_wheel' | 'admin_assigned' | 'offer';
+  title: string;
+  description?: string;
+  discountType: 'percent' | 'fixed' | 'member_card';
+  discountValue: number;
+  maxDiscountAmount?: number;
+  minOrderAmount: number;
+  eligibleProductIds: string[];
+  assignedUserId?: string | null;
+  assignedUserPhone?: string;
+  assignedMemberCardId?: string;
+  offerId?: string;
+  usageLimit: number;
+  usedCount: number;
+  status: CouponStatus;
+  expiresAt: string;
+  restoreOnCancel: boolean;
+  usedOrderId?: string;
+  usedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LuckyWheelRewardType =
+  | 'percent_discount'
+  | 'fixed_discount'
+  | 'wallet_bonus'
+  | 'member_card'
+  | 'try_again';
+
+export interface LuckyWheelSlice {
+  id: string;
+  label: string;
+  type: LuckyWheelRewardType;
+  value: number;
+  probabilityWeight: number;
+  color: string;
+  enabled: boolean;
+}
+
+export interface LuckyWheelSettings {
+  enabled: boolean;
+  dailySpinLimit: number;
+  minOrderAmount: number;
+  rewardExpiryDays: number;
+  maxDiscountAmount: number;
+  slices: LuckyWheelSlice[];
+}
+
+export interface LuckyWheelSpinRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  sliceId: string;
+  rewardLabel: string;
+  rewardType: LuckyWheelRewardType;
+  rewardValue: number;
+  couponCode?: string;
+  redeemed: boolean;
+  createdAt: string;
+}
+
+export interface WheelStatusInfo {
+  enabled: boolean;
+  dailySpinLimit: number;
+  spinsUsedToday: number;
+  remainingSpinsToday: number;
+  canSpin: boolean;
+  secondsUntilNextSpin: number;
+  nextSpinAtIso: string | null;
+}
+
+export interface ProductReel {
+  id: string;
+  productId: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  caption: string;
+  likesCount: number;
+  sharesCount: number;
+  likedByMe?: boolean;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface UpiSettings {
   qrImageUrl: string;
   upiId: string;
   merchantName: string;
 }
 
-export interface LiveSellConfig {
-  active: boolean;
-  title: string;
-  description: string;
-  liveStreamUrl: string;
-  uploadedVideoName?: string;
-  productIds: string[];
-  updatedAt: string;
-}
-
 export interface StoreSettings {
+  appLogoUrl?: string;
   heroKicker: string;
   heroHeadline: string;
   heroSubtitle: string;
@@ -182,8 +380,8 @@ export interface DeliveryBoyProfile {
   address: string;
   profilePhotoUrl?: string;
   aadhaarMasked: string;
-  aadhaarHash: string;
-  aadhaarSalt: string;
+  aadhaarHash?: string;
+  aadhaarSalt?: string;
   drivingLicenceMasked?: string;
   approvalStatus: DeliveryBoyApprovalStatus;
   isActive: boolean;
@@ -192,14 +390,15 @@ export interface DeliveryBoyProfile {
   updatedAt: string;
 }
 
-export interface StoredUserAccount {
+export interface PublicUser {
   id: string;
   name: string;
+  username?: string;
   email: string;
   phone?: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: string;
   role: UserRole;
-  passwordHash: string;
-  salt: string;
   savedAddress?: ShippingAddress;
   referralCode?: string;
   referredByUserId?: string;
@@ -211,8 +410,6 @@ export interface StoredUserAccount {
   totalBonusEarned?: number;
   createdAt: string;
 }
-
-export type PublicUser = Omit<StoredUserAccount, 'passwordHash' | 'salt'>;
 
 export type ReferralQualifyingTrigger = 'Delivered' | 'Confirmed';
 
@@ -259,6 +456,7 @@ export interface ReferralRecord {
 export type BonusTransactionType =
   | 'Referral Reward'
   | 'Welcome Referral Bonus'
+  | 'Lucky Wheel Bonus'
   | 'Checkout Redemption'
   | 'Order Cancellation Refund'
   | 'Reward Reversal';
@@ -291,7 +489,9 @@ export interface SupportTicket {
 export type AppView =
   | 'home'
   | 'shop'
-  | 'live'
+  | 'reels'
+  | 'wheel'
+  | 'wishlist'
   | 'card'
   | 'refer'
   | 'product'
@@ -301,4 +501,5 @@ export type AppView =
   | 'delivery'
   | 'support'
   | 'account'
-  | 'admin';
+  | 'admin'
+  | 'admin-login';

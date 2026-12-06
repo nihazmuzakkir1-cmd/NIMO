@@ -1,10 +1,11 @@
 import {
   ArrowRight,
+  Clapperboard,
   CreditCard,
   Footprints,
   Gift,
   Package,
-  Radio,
+  Play,
   RefreshCw,
   ShieldCheck,
   Shirt,
@@ -16,34 +17,39 @@ import { useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { HERO_BANNER_IMAGE } from '../data/seedCatalog';
 import { Product } from '../types/store';
-import { formatDateIN, formatINR, isSafeImageSource, MEMBER_CARD_PRICE } from '../utils/format';
-import { resolveStoredImageUrl } from '../utils/imageStorage';
+import { formatDateIN, formatINR, isSafeImageSource } from '../utils/format';
 import { ProductCard } from './ProductCard';
 
 interface HomeViewProps {
   onSelectProduct: (product: Product) => void;
   onBrowseCategory: (category: string) => void;
-  onOpenLiveSell: () => void;
+  onOpenReels: (reelId?: string) => void;
+  onOpenWheel: () => void;
   onOpenMemberCard: () => void;
   onOpenRefer: () => void;
   onOpenShop: () => void;
+  onOpenAdminLogin: () => void;
 }
 
 export function HomeView({
   onSelectProduct,
   onBrowseCategory,
-  onOpenLiveSell,
+  onOpenReels,
+  onOpenWheel,
   onOpenMemberCard,
   onOpenRefer,
   onOpenShop,
+  onOpenAdminLogin,
 }: HomeViewProps) {
   const {
     products,
     categories,
     orders,
     wishlistIds,
-    liveSell,
-    liveSellProducts,
+    reels,
+    luckyWheelSettings,
+    wheelStatus,
+    memberCardConfig,
     storeSettings,
     activeMemberCard,
     deliveryLocation,
@@ -51,7 +57,7 @@ export function HomeView({
     currentUser,
   } = useStore();
 
-  const showLiveSell = liveSell.active && liveSellProducts.length > 0;
+  const activeReels = useMemo(() => reels.filter((r) => r.active), [reels]);
 
   // Compute real unit sales per product from non-cancelled orders for Best Sellers
   const salesByProductId = useMemo(() => {
@@ -67,11 +73,9 @@ export function HomeView({
 
   // Product Sections (using real catalog data only)
   const trendingProducts = useMemo(() => {
-    const base = showLiveSell
-      ? liveSellProducts
-      : products.filter((p) => p.featured);
+    const base = products.filter((p) => p.featured);
     return (base.length > 0 ? base : products).slice(0, 4);
-  }, [products, showLiveSell, liveSellProducts]);
+  }, [products]);
 
   const bestSellers = useMemo(() => {
     return [...products]
@@ -130,29 +134,41 @@ export function HomeView({
           aria-labelledby="categories-heading"
           className="bg-white rounded-xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-3 sm:px-5 py-3"
         >
-          <div className="flex items-center justify-between mb-2.5">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
             <h2
               id="categories-heading"
               className="text-xs sm:text-sm font-bold text-slate-900"
             >
               Shop by Category
             </h2>
-            <button
-              type="button"
-              onClick={onOpenShop}
-              className="text-xs font-semibold text-[#2874F0] hover:underline cursor-pointer"
-            >
-              View All
-            </button>
+            <div className="flex items-center gap-2.5">
+              <a
+                href="/admin/login"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenAdminLogin();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-700 hover:border-[#2874F0] hover:text-[#2874F0] transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#2874F0]" />
+                <span>{currentUser?.role === 'admin' ? 'Admin Portal' : 'Admin Login'}</span>
+              </a>
+              <button
+                type="button"
+                onClick={onOpenShop}
+                className="text-xs font-semibold text-[#2874F0] hover:underline cursor-pointer"
+              >
+                View All
+              </button>
+            </div>
           </div>
 
           <div className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar pb-1">
             {categories.map((cat) => {
               const catProducts = products.filter((p) => p.category === cat);
-              const previewRaw = catProducts.find(
+              const previewImg = catProducts.find(
                 (p) => p.imageUrl && !p.imageUrl.startsWith('svg:') && isSafeImageSource(p.imageUrl)
               )?.imageUrl;
-              const previewImg = previewRaw ? resolveStoredImageUrl(previewRaw) : '';
 
               return (
                 <button
@@ -185,7 +201,7 @@ export function HomeView({
           </div>
         </section>
 
-        {/* 2. Promotional Hero Banner & Seasonal / Special Offer Strip */}
+        {/* 2. Promotional Hero Banner & Special Offer Strip */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 items-stretch">
           <div className="lg:col-span-8 relative rounded-xl overflow-hidden bg-slate-900 aspect-[16/10] sm:aspect-[16/8] shadow-xs">
             <img
@@ -219,39 +235,37 @@ export function HomeView({
                   <span>Shop Collection</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
-                {showLiveSell && (
-                  <button
-                    type="button"
-                    onClick={onOpenLiveSell}
-                    className="min-h-[40px] px-4 py-2 bg-white/95 text-slate-950 text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-1.5 hover:bg-white cursor-pointer whitespace-nowrap"
-                  >
-                    <Radio className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                    <span>Live Sell</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenReels()}
+                  className="min-h-[40px] px-4 py-2 bg-white/95 text-slate-950 text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-1.5 hover:bg-white cursor-pointer whitespace-nowrap"
+                >
+                  <Clapperboard className="w-3.5 h-3.5 text-[#2874F0] shrink-0" />
+                  <span>Watch Reels</span>
+                </button>
               </div>
             </div>
           </div>
 
-          {/* Promotional Offer Cards */}
+          {/* Right Side Offer Stack */}
           <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
-            {/* Special Offer: ₹151 Member Card */}
+            {/* Special Offer: Member Card */}
             <div className="bg-gradient-to-br from-[#2874F0] to-[#1D4ED8] text-white rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                   {activeMemberCard
                     ? `Active Until ${formatDateIN(activeMemberCard.validDate)}`
-                    : 'Special Offer · 1 Year Validity'}
+                    : `Special Offer · ${memberCardConfig.validityLabel}`}
                 </p>
                 <h2 className="mt-1 font-display text-lg font-bold leading-snug">
                   {activeMemberCard
-                    ? `10% Member Discount Active (${activeMemberCard.memberId})`
-                    : `Nimo Privilege Card · ${formatINR(MEMBER_CARD_PRICE)}`}
+                    ? `${activeMemberCard.discountPercent}% Member Discount Active (${activeMemberCard.memberId})`
+                    : `${memberCardConfig.cardName} · ${formatINR(memberCardConfig.price)}`}
                 </h2>
                 <p className="mt-1 text-xs text-blue-100">
                   {activeMemberCard
-                    ? 'Your automatic 10% savings is active on all shirts, jeans, pants & shoes.'
-                    : 'Get flat 10% instant discount on every order for 1 full year.'}
+                    ? `Your automatic ${activeMemberCard.discountPercent}% savings is active on all eligible NIMO items.`
+                    : `Get flat ${memberCardConfig.discountPercent}% instant discount on every order for 1 full year.`}
                 </p>
               </div>
               <button
@@ -261,47 +275,131 @@ export function HomeView({
               >
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {activeMemberCard ? 'View My Card' : `Buy Card · ${formatINR(MEMBER_CARD_PRICE)}`}
+                  {activeMemberCard
+                    ? 'View My Card'
+                    : `Buy Card · ${formatINR(memberCardConfig.price)}`}
                 </span>
               </button>
             </div>
 
-            {/* Seasonal / Delivery Offer */}
-            <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                  Seasonal Offers · {deliveryLocation}
-                </p>
-                <h2 className="mt-1 font-display text-lg font-bold text-slate-950 leading-snug">
-                  {(storeSettings.deliveryCharge ?? 0) === 0
-                    ? '3% Instant UPI Discount + Free Shipping'
-                    : (storeSettings.freeDeliveryThreshold ?? 0) > 0
-                      ? `3% Off UPI · Free Delivery ${formatINR(
-                          storeSettings.freeDeliveryThreshold!
-                        )}+`
-                      : `3% Instant UPI Discount · Delivery ${formatINR(
-                          storeSettings.deliveryCharge!
-                        )}`}
-                </h2>
-                <p className="mt-1 text-xs text-slate-600">
-                  {(storeSettings.deliveryCharge ?? 0) === 0
-                    ? `Free delivery across Goalpara district (${deliveryLocation} & PIN 7831xx). Cash on Delivery ready.`
-                    : `Fast delivery across Goalpara district (${deliveryLocation} & PIN 7831xx) for ${formatINR(
-                        storeSettings.deliveryCharge!
-                      )}. Cash on Delivery ready.`}
-                </p>
+            {/* Lucky Wheel Spin & Win Card */}
+            {luckyWheelSettings.enabled ? (
+              <div className="bg-gradient-to-br from-amber-500 to-orange-600 text-white rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-100">
+                    Daily Lucky Wheel · {luckyWheelSettings.dailySpinLimit} Spin/Day
+                  </p>
+                  <h2 className="mt-1 font-display text-lg font-bold leading-snug">
+                    Spin &amp; Win Exciting Rewards!
+                  </h2>
+                  <p className="mt-1 text-xs text-amber-50">
+                    Win up to 20% OFF coupons or instant Bonus Wallet cash on your orders.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenWheel}
+                  className="min-h-[38px] px-4 py-2 rounded-lg bg-white text-orange-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-amber-50 w-fit cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {currentUser?.role === 'customer' && !wheelStatus.canSpin
+                      ? 'Check Spin Status'
+                      : 'Spin & Win Now'}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                    Seasonal Offers · {deliveryLocation}
+                  </p>
+                  <h2 className="mt-1 font-display text-lg font-bold text-slate-950 leading-snug">
+                    3% Instant UPI Discount
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Fast delivery across Goalpara district ({deliveryLocation} &amp; PIN 7831xx).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onBrowseCategory('Shirts')}
+                  className="min-h-[38px] px-4 py-2 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-blue-100 w-fit cursor-pointer whitespace-nowrap"
+                >
+                  <span>Explore Seasonal Edit</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Product Reels Horizontal Strip (when active reels exist) */}
+        {activeReels.length > 0 && (
+          <section className="bg-white rounded-xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3.5 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Clapperboard className="w-4 h-4 text-[#2874F0]" />
+                <div>
+                  <h2 className="font-display text-base sm:text-xl font-bold text-slate-950">
+                    Product Reels
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Swipe short styling videos &amp; shop featured NIMO outfits
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => onBrowseCategory('Shirts')}
-                className="min-h-[38px] px-4 py-2 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-blue-100 w-fit cursor-pointer whitespace-nowrap"
+                onClick={() => onOpenReels()}
+                className="min-h-[34px] px-3 rounded-lg bg-[#2874F0] text-white text-xs font-semibold hover:bg-[#1E5FCC] cursor-pointer whitespace-nowrap"
               >
-                <span>Explore Seasonal Edit</span>
-                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                Watch All Reels
               </button>
             </div>
-          </div>
-        </section>
+
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              {activeReels.map((reel) => {
+                const linkedProduct = products.find((p) => p.id === reel.productId);
+                return (
+                  <button
+                    key={reel.id}
+                    type="button"
+                    onClick={() => onOpenReels(reel.id)}
+                    className="group w-[140px] sm:w-[168px] aspect-[9/16] shrink-0 rounded-xl overflow-hidden bg-slate-900 relative border border-slate-200 text-left cursor-pointer"
+                  >
+                    {reel.thumbnailUrl || linkedProduct?.imageUrl ? (
+                      <img
+                        src={reel.thumbnailUrl || linkedProduct?.imageUrl}
+                        alt={reel.caption}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-slate-800 text-slate-400">
+                        <Clapperboard className="w-8 h-8" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+                    <span className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 text-[#2874F0] flex items-center justify-center shadow">
+                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                    </span>
+                    <div className="absolute inset-x-0 bottom-0 p-2.5 text-white">
+                      <p className="text-[11px] font-semibold line-clamp-2 leading-snug">
+                        {reel.caption}
+                      </p>
+                      {linkedProduct && (
+                        <p className="text-[11px] font-bold text-amber-300 mt-1 tabular-nums">
+                          {formatINR(linkedProduct.price)}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Prominent Refer & Earn Promotional Card */}
         <section className="rounded-xl border border-blue-200 bg-gradient-to-r from-[#EFF6FF] via-white to-[#EFF6FF] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -353,7 +451,7 @@ export function HomeView({
           </button>
         </section>
 
-        {/* 3. Trending Now (or Live Sell) */}
+        {/* 3. Trending Now */}
         <section
           aria-labelledby="trending-heading"
           className="bg-white rounded-xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-3.5 sm:p-5 space-y-3.5"
@@ -364,20 +462,18 @@ export function HomeView({
                 id="trending-heading"
                 className="font-display text-base sm:text-xl font-bold text-slate-950"
               >
-                {showLiveSell ? `Trending Live · ${liveSell.title}` : 'Trending Now'}
+                Trending Now
               </h2>
               <p className="text-xs text-slate-500">
-                {showLiveSell
-                  ? `Featured studio drop · ${liveSellProducts.length} items live`
-                  : 'Most viewed Nimo essentials in Goalpara district'}
+                Most viewed Nimo essentials in Goalpara district
               </p>
             </div>
             <button
               type="button"
-              onClick={showLiveSell ? onOpenLiveSell : onOpenShop}
+              onClick={onOpenShop}
               className="min-h-[36px] px-3 rounded-lg bg-[#2874F0] text-white text-xs font-semibold hover:bg-[#1E5FCC] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {showLiveSell ? 'Open Live Sell' : 'View All'}
+              View All
             </button>
           </div>
 
@@ -513,9 +609,7 @@ export function HomeView({
               <h3 className="text-xs sm:text-sm font-semibold text-slate-950">
                 {(storeSettings.deliveryCharge ?? 0) === 0
                   ? `Free Delivery in Goalpara District`
-                  : `Goalpara Delivery (${formatINR(
-                      storeSettings.deliveryCharge!
-                    )})`}
+                  : `Goalpara Delivery (${formatINR(storeSettings.deliveryCharge!)})`}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {(storeSettings.deliveryCharge ?? 0) === 0
@@ -560,6 +654,34 @@ export function HomeView({
               </p>
             </div>
           </div>
+        </section>
+
+        {/* Store Administration Entry Card */}
+        <section className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-slate-950 text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-xs sm:text-sm font-bold text-slate-950">
+                Store Administration &amp; Operations
+              </h3>
+              <p className="text-xs text-slate-500">
+                Authorized store administrators can sign in or complete first-time setup here.
+              </p>
+            </div>
+          </div>
+          <a
+            href="/admin/login"
+            onClick={(e) => {
+              e.preventDefault();
+              onOpenAdminLogin();
+            }}
+            className="min-h-[40px] px-4 rounded-lg bg-slate-950 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>{currentUser?.role === 'admin' ? 'Open Admin Dashboard' : 'Admin Login'}</span>
+          </a>
         </section>
       </div>
     </div>

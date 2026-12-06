@@ -1,11 +1,13 @@
 import {
   Bell,
   ChevronDown,
+  Clapperboard,
   Gift,
+  Heart,
   MapPin,
-  Radio,
   Search,
   ShoppingCart,
+  Sparkles,
   Truck,
   User,
   X,
@@ -43,11 +45,15 @@ export function Navbar({
     currentUser,
     activeMemberCard,
     pendingMemberCard,
-    liveSell,
+    reels,
+    luckyWheelSettings,
+    wheelStatus,
+    myUnusedCoupons,
+    wishlistIds,
     customerOrders,
     deliveryLocation,
     setDeliveryLocation,
-    unreadDeliveryNotificationsCount,
+    unreadDeliveryAssignmentCount,
   } = useStore();
 
   const [showLocationMenu, setShowLocationMenu] = useState(false);
@@ -90,6 +96,8 @@ export function Navbar({
       .slice(0, 5);
   }, [products, searchQuery]);
 
+  const activeReelsCount = useMemo(() => reels.filter((r) => r.active).length, [reels]);
+
   const notifications = useMemo(() => {
     const list: {
       id: string;
@@ -98,38 +106,58 @@ export function Navbar({
       actionView: AppView;
     }[] = [];
 
-    if (unreadDeliveryNotificationsCount > 0) {
+    if (unreadDeliveryAssignmentCount > 0) {
       list.push({
         id: 'notif-delivery',
-        title: `${unreadDeliveryNotificationsCount} New Delivery Assignment${
-          unreadDeliveryNotificationsCount > 1 ? 's' : ''
+        title: `${unreadDeliveryAssignmentCount} New Delivery Assignment${
+          unreadDeliveryAssignmentCount > 1 ? 's' : ''
         }`,
         subtitle: 'Open Delivery Boy dashboard to accept or inspect order.',
         actionView: 'delivery',
       });
     }
 
-    if (liveSell.active) {
+    if (luckyWheelSettings.enabled && (wheelStatus.canSpin || !currentUser)) {
       list.push({
-        id: 'notif-live',
-        title: `Live Sell: ${liveSell.title}`,
-        subtitle: 'Studio featured items available with 3% UPI discount.',
-        actionView: 'live',
+        id: 'notif-wheel',
+        title: 'Lucky Wheel: Spin & Win Rewards',
+        subtitle: 'Spin daily to win instant coupon codes or Bonus Wallet cash.',
+        actionView: 'wheel',
+      });
+    }
+
+    if (myUnusedCoupons.length > 0) {
+      list.push({
+        id: 'notif-coupons',
+        title: `${myUnusedCoupons.length} Reward Coupon${
+          myUnusedCoupons.length > 1 ? 's' : ''
+        } Ready`,
+        subtitle: `Apply code ${myUnusedCoupons[0].code} during checkout.`,
+        actionView: 'account',
+      });
+    }
+
+    if (activeReelsCount > 0) {
+      list.push({
+        id: 'notif-reels',
+        title: `Watch ${activeReelsCount} New Product Reel${activeReelsCount > 1 ? 's' : ''}`,
+        subtitle: 'Short style clips straight from our studio — tap to shop looks.',
+        actionView: 'reels',
       });
     }
 
     if (activeMemberCard) {
       list.push({
         id: 'notif-card-active',
-        title: `10% Member Card Active (${activeMemberCard.memberId})`,
-        subtitle: 'Automatic 10% discount applies across all Nimo items.',
+        title: `${activeMemberCard.discountPercent}% Member Card Active (${activeMemberCard.memberId})`,
+        subtitle: 'Automatic discount applies across eligible Nimo items.',
         actionView: 'card',
       });
     } else if (pendingMemberCard) {
       list.push({
         id: 'notif-card-pending',
         title: `Member Card ${pendingMemberCard.memberId} Pending Approval`,
-        subtitle: 'Admin will verify payment and activate your 10% offer soon.',
+        subtitle: 'Admin will verify payment and activate your member offer soon.',
         actionView: 'card',
       });
     }
@@ -138,7 +166,7 @@ export function Navbar({
       list.push({
         id: 'notif-bonus-wallet',
         title: `${formatINR(currentUser.bonusBalance ?? 0)} Bonus Wallet Ready`,
-        subtitle: 'Use your referral bonus balance on your next order at checkout.',
+        subtitle: 'Redeem your bonus wallet balance at checkout.',
         actionView: 'refer',
       });
     }
@@ -148,37 +176,41 @@ export function Navbar({
       list.push({
         id: `notif-order-${latestOrder.id}`,
         title: `Order ${latestOrder.id} · ${latestOrder.status}`,
-        subtitle: `${latestOrder.items.length} item(s) · ${formatINR(latestOrder.total)}`,
+        subtitle: `${latestOrder.trackingNumber ? `${latestOrder.trackingNumber} · ` : ''}${formatINR(latestOrder.total)}`,
         actionView: 'orders',
       });
     }
 
     return list;
   }, [
-    unreadDeliveryNotificationsCount,
-    liveSell,
+    unreadDeliveryAssignmentCount,
+    luckyWheelSettings.enabled,
+    wheelStatus.canSpin,
+    myUnusedCoupons,
+    activeReelsCount,
     activeMemberCard,
     pendingMemberCard,
     currentUser,
     customerOrders,
   ]);
 
+  // Customer-facing navigation strictly excludes Admin Portal links
   const navItems: { label: string; view: AppView }[] = [
     { label: 'Home', view: 'home' },
     { label: 'Categories', view: 'shop' },
-    { label: 'Live Sell', view: 'live' },
-    { label: activeMemberCard ? 'My Card' : 'Offer Card (₹151)', view: 'card' },
+    { label: 'Reels', view: 'reels' },
+    { label: 'Spin & Win', view: 'wheel' },
+    { label: activeMemberCard ? 'My Card' : 'Offer Card', view: 'card' },
     { label: 'Refer & Earn', view: 'refer' },
     { label: 'Orders', view: 'orders' },
     {
       label:
-        unreadDeliveryNotificationsCount > 0
-          ? `Delivery Boy (${unreadDeliveryNotificationsCount})`
+        unreadDeliveryAssignmentCount > 0
+          ? `Delivery Boy (${unreadDeliveryAssignmentCount})`
           : 'Delivery Boy',
       view: 'delivery',
     },
     { label: 'Support', view: 'support' },
-    { label: 'Admin Portal', view: 'admin' },
   ];
 
   const handleSearchFormSubmit = (e: React.FormEvent) => {
@@ -191,8 +223,8 @@ export function Navbar({
     <>
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-[0_1px_4px_rgba(15,23,42,0.04)]">
         <div className="max-w-7xl mx-auto px-3 sm:px-6">
-          {/* Primary Row: Logo + Location + Search (Desktop) + Bell + Account + Cart */}
-          <div className="h-12 md:h-14 flex items-center justify-between gap-2.5 sm:gap-4">
+          {/* Primary Row: Logo + Location + Search (Desktop) + Bell + Wishlist (Desktop) + Account + Cart */}
+          <div className="h-12 md:h-14 flex items-center justify-between gap-2 sm:gap-4">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -212,7 +244,7 @@ export function Navbar({
                     setShowLocationMenu((prev) => !prev);
                     setShowNotifications(false);
                   }}
-                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#1D4ED8] text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer max-w-[155px] sm:max-w-[210px]"
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#1D4ED8] text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer max-w-[145px] sm:max-w-[210px]"
                   aria-label={`Change delivery location, currently Deliver to ${deliveryLocation}`}
                 >
                   <MapPin className="w-3.5 h-3.5 shrink-0 text-[#2874F0]" />
@@ -355,7 +387,10 @@ export function Navbar({
                           {item.name}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {item.category} · <span className="font-semibold text-slate-900 tabular-nums">{formatINR(item.price)}</span>
+                          {item.category} ·{' '}
+                          <span className="font-semibold text-slate-900 tabular-nums">
+                            {formatINR(item.price)}
+                          </span>
                         </p>
                       </div>
                     </button>
@@ -374,8 +409,22 @@ export function Navbar({
               )}
             </div>
 
-            {/* Right Actions: Notifications + Account (Desktop) + Shopping Cart */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Right Actions: Mobile Reels Quick Tap + Notifications + Wishlist + Account + Cart */}
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('reels')}
+                aria-label="Watch Product Reels"
+                className={`md:hidden min-h-[38px] px-2 rounded-lg inline-flex items-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  currentView === 'reels'
+                    ? 'bg-[#EFF6FF] text-[#2874F0]'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Clapperboard className="w-4 h-4 text-[#2874F0]" />
+                <span>Reels</span>
+              </button>
+
               {/* Notifications Bell */}
               <div className="relative" ref={notifyRef}>
                 <button
@@ -385,11 +434,11 @@ export function Navbar({
                     setShowLocationMenu(false);
                   }}
                   aria-label="Open notifications"
-                  className="min-h-[40px] min-w-[40px] rounded-lg flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-[#2874F0] relative transition-colors cursor-pointer"
+                  className="min-h-[40px] min-w-[38px] rounded-lg flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-[#2874F0] relative transition-colors cursor-pointer"
                 >
                   <Bell className="w-5 h-5" />
                   {notifications.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#2874F0] text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                    <span className="absolute top-1.5 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#2874F0] text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
                       {notifications.length}
                     </span>
                   )}
@@ -436,6 +485,25 @@ export function Navbar({
                 )}
               </div>
 
+              {/* Desktop Wishlist Button */}
+              <button
+                type="button"
+                onClick={() => onNavigate('wishlist')}
+                aria-label="Open Wishlist"
+                className={`hidden md:inline-flex min-h-[40px] px-2.5 rounded-lg text-xs font-semibold items-center gap-1 border transition-colors whitespace-nowrap shrink-0 cursor-pointer relative ${
+                  currentView === 'wishlist'
+                    ? 'bg-rose-50 text-rose-600 border-rose-200'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300 hover:text-rose-600'
+                }`}
+              >
+                <Heart className="w-4 h-4 shrink-0" />
+                {wishlistIds.length > 0 && (
+                  <span className="text-[11px] font-mono font-bold tabular-nums">
+                    {wishlistIds.length}
+                  </span>
+                )}
+              </button>
+
               {/* Desktop Account Button */}
               <button
                 type="button"
@@ -448,7 +516,7 @@ export function Navbar({
               >
                 <User className="w-4 h-4 shrink-0" />
                 <span className="max-w-[96px] truncate">
-                  {currentUser ? currentUser.name.split(' ')[0] : 'Account'}
+                  {currentUser ? currentUser.name.split(' ')[0] : 'Sign In'}
                 </span>
               </button>
 
@@ -501,7 +569,7 @@ export function Navbar({
         </div>
       </header>
 
-      {/* Non-Sticky Desktop Navigation Strip for All Portals */}
+      {/* Non-Sticky Desktop Navigation Strip (Customer-only, Zero Admin links) */}
       <div className="hidden md:block bg-white border-b border-slate-200">
         <nav
           aria-label="Primary navigation"
@@ -522,8 +590,11 @@ export function Navbar({
                     : 'text-slate-600 border-transparent hover:text-[#2874F0]'
                 }`}
               >
-                {item.view === 'live' && liveSell.active && (
-                  <Radio className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                {item.view === 'reels' && (
+                  <Clapperboard className="w-3.5 h-3.5 text-[#2874F0] shrink-0" />
+                )}
+                {item.view === 'wheel' && (
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 )}
                 {item.view === 'refer' && <Gift className="w-3.5 h-3.5 text-[#2874F0] shrink-0" />}
                 {item.view === 'delivery' && <Truck className="w-3.5 h-3.5 shrink-0" />}

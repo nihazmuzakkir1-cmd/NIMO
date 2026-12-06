@@ -1,5 +1,5 @@
 import { CreditCard } from 'lucide-react';
-import { formatDateIN, formatINR, MEMBER_CARD_PRICE } from '../utils/format';
+import { formatDateIN, formatINR } from '../utils/format';
 
 interface MemberCardGraphicProps {
   customerName: string;
@@ -7,6 +7,10 @@ interface MemberCardGraphicProps {
   issueDate: string;
   validDate: string;
   statusLabel?: string;
+  cardName?: string;
+  discountPercent?: number;
+  price?: number;
+  compact?: boolean;
 }
 
 export function MemberCardGraphic({
@@ -14,10 +18,18 @@ export function MemberCardGraphic({
   memberId,
   issueDate,
   validDate,
-  statusLabel = '10% Off · 1 Year',
+  statusLabel = '1 Year Validity',
+  cardName = 'NIMO Privilege Card',
+  discountPercent = 10,
+  price = 151,
+  compact = false,
 }: MemberCardGraphicProps) {
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-zinc-950 text-white p-5 sm:p-6 border border-zinc-800 shadow-sm aspect-[1.58/1] w-full max-w-md flex flex-col justify-between select-none">
+    <div
+      className={`relative overflow-hidden rounded-2xl bg-zinc-950 text-white border border-zinc-800 shadow-sm w-full flex flex-col justify-between select-none ${
+        compact ? 'p-4 max-w-sm aspect-[1.68/1]' : 'p-5 sm:p-6 max-w-md aspect-[1.58/1]'
+      }`}
+    >
       {/* Subtle architectural corner lines */}
       <div
         aria-hidden="true"
@@ -30,21 +42,21 @@ export function MemberCardGraphic({
 
       {/* Top row */}
       <div className="flex items-start justify-between gap-3 relative z-10">
-        <div>
+        <div className="min-w-0">
           <p className="font-display text-lg sm:text-xl font-bold tracking-[0.2em] uppercase">
             NIMO
           </p>
-          <p className="text-[11px] uppercase tracking-widest text-zinc-400 mt-0.5">
-            Member Privilege Card
+          <p className="text-[11px] uppercase tracking-widest text-zinc-400 mt-0.5 truncate">
+            {cardName}
           </p>
         </div>
 
-        <div className="text-right">
+        <div className="text-right shrink-0">
           <p className="font-display text-lg sm:text-xl font-bold tabular-nums text-white">
-            10% OFF
+            {discountPercent}% OFF
           </p>
           <p className="text-[11px] text-zinc-300 tabular-nums">
-            {formatINR(MEMBER_CARD_PRICE)} · {statusLabel}
+            {formatINR(price)} · {statusLabel}
           </p>
         </div>
       </div>
@@ -53,7 +65,7 @@ export function MemberCardGraphic({
       <div className="relative z-10 flex items-center justify-between gap-3 py-2">
         <div>
           <p className="text-[10px] uppercase tracking-widest text-zinc-400">
-            Member ID (Admin Assigned)
+            Member ID
           </p>
           <p className="font-mono text-sm sm:text-base font-semibold tracking-wider text-white mt-0.5 tabular-nums">
             {memberId || 'NIMO-CARD-XXXX'}

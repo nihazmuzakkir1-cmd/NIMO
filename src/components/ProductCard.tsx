@@ -2,8 +2,13 @@ import { Check, Heart, ShoppingCart, Star } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { Product } from '../types/store';
-import { calculateMemberCardDiscount, formatINR } from '../utils/format';
+import {
+  buildProductShareUrl,
+  calculateMemberCardDiscount,
+  formatINR,
+} from '../utils/format';
 import { ProductMedia } from './ProductMedia';
+import { ProductShareButton } from './ProductShareButton';
 
 interface ProductCardProps {
   product: Product;
@@ -11,16 +16,24 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product, onSelect }: ProductCardProps) {
-  const { activeMemberCard, wishlistIds, reviews, toggleWishlist, addToCart } =
-    useStore();
+  const {
+    activeMemberCard,
+    memberCardConfig,
+    wishlistIds,
+    reviews,
+    toggleWishlist,
+    addToCart,
+  } = useStore();
   const [justAdded, setJustAdded] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
 
   const isOutOfStock = product.stock <= 0;
   const isWishlisted = wishlistIds.includes(product.id);
 
+  const memberPct = activeMemberCard
+    ? activeMemberCard.discountPercent || memberCardConfig.discountPercent || 10
+    : 0;
   const memberDiscount = activeMemberCard
-    ? calculateMemberCardDiscount(product.price, true)
+    ? calculateMemberCardDiscount(product.price, true, memberPct)
     : 0;
   const displayPrice = Math.max(0, product.price - memberDiscount);
   const strikePrice =
@@ -51,23 +64,11 @@ export function ProductCard({ product, onSelect }: ProductCardProps) {
   const handleQuickAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (isOutOfStock) return;
-    setAddError(null);
     const defaultSize = product.sizes[0] || 'Standard';
     const defaultColor = product.colors[0] || { name: 'Standard', hex: '#18181B' };
-    const res = addToCart(
-      product,
-      defaultSize,
-      defaultColor.name,
-      defaultColor.hex,
-      1
-    );
-    if (!res.ok) {
-      setAddError(res.error || 'Could not add item.');
-      setTimeout(() => setAddError(null), 2200);
-      return;
-    }
+    addToCart(product, defaultSize, defaultColor.name, defaultColor.hex, 1);
     setJustAdded(true);
-    setTimeout(() => setJustAdded(false), 1600);
+    window.setTimeout(() => setJustAdded(false), 1600);
   };
 
   const handleWishlistClick = (e: React.MouseEvent) => {
@@ -89,7 +90,7 @@ export function ProductCard({ product, onSelect }: ProductCardProps) {
       aria-label={`View ${product.name}, ${formatINR(displayPrice)}`}
       className="group cursor-pointer flex flex-col bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.04)] hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2874F0]"
     >
-      {/* Image + Wishlist Button */}
+      {/* Image + Share & Wishlist Buttons */}
       <div className="aspect-[4/3] w-full bg-slate-100 relative overflow-hidden">
         <ProductMedia
           imageUrl={product.imageUrl}
@@ -97,22 +98,31 @@ export function ProductCard({ product, onSelect }: ProductCardProps) {
           category={product.category}
         />
 
-        <button
-          type="button"
-          onClick={handleWishlistClick}
-          aria-label={
-            isWishlisted
-              ? `Remove ${product.name} from wishlist`
-              : `Add ${product.name} to wishlist`
-          }
-          className="absolute top-2 right-2 w-9 h-9 rounded-full bg-white/90 backdrop-blur-xs border border-slate-200/80 shadow-xs flex items-center justify-center text-slate-600 hover:text-rose-600 transition-colors cursor-pointer"
-        >
-          <Heart
-            className={`w-4 h-4 ${
-              isWishlisted ? 'fill-rose-500 text-rose-500' : ''
-            }`}
+        <div className="absolute top-2 right-2 flex items-center gap-1.5 z-10">
+          <ProductShareButton
+            variant="icon"
+            title={product.name}
+            text={`Check out ${product.name} at ${formatINR(displayPrice)} on NIMO Fashion`}
+            url={buildProductShareUrl(product.id)}
           />
-        </button>
+
+          <button
+            type="button"
+            onClick={handleWishlistClick}
+            aria-label={
+              isWishlisted
+                ? `Remove ${product.name} from wishlist`
+                : `Add ${product.name} to wishlist`
+            }
+            className="w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs border border-slate-200/80 shadow-xs flex items-center justify-center text-slate-600 hover:text-rose-600 transition-colors cursor-pointer"
+          >
+            <Heart
+              className={`w-4 h-4 ${
+                isWishlisted ? 'fill-rose-500 text-rose-500' : ''
+              }`}
+            />
+          </button>
+        </div>
 
         {isOutOfStock && (
           <div className="absolute inset-0 bg-white/75 flex items-center justify-center">
@@ -184,13 +194,7 @@ export function ProductCard({ product, onSelect }: ProductCardProps) {
 
           {memberDiscount > 0 && !isOutOfStock && (
             <p className="text-[10px] sm:text-[11px] font-medium text-[#1D4ED8]">
-              10% Member Card price applied
-            </p>
-          )}
-
-          {addError && (
-            <p className="text-[10px] font-medium text-red-600 leading-tight">
-              {addError}
+              {memberPct}% Member Card price applied
             </p>
           )}
 

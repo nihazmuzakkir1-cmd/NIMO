@@ -21,6 +21,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { MemberCard, Product } from '../types/store';
 import {
+  buildProductShareUrl,
   calculateMemberCardDiscount,
   formatDateIN,
   formatINR,
@@ -28,6 +29,7 @@ import {
   isValidIndianPinCode,
 } from '../utils/format';
 import { ProductMedia } from './ProductMedia';
+import { ProductShareButton } from './ProductShareButton';
 
 interface ProductDetailViewProps {
   product: Product;
@@ -209,6 +211,7 @@ export function ProductDetailView({
     products,
     addToCart,
     activeMemberCard,
+    memberCardConfig,
     wishlistIds,
     toggleWishlist,
     reviews,
@@ -262,8 +265,11 @@ export function ProductDetailView({
   const isOutOfStock = product.stock <= 0;
   const isWishlisted = wishlistIds.includes(product.id);
 
+  const memberPct = activeMemberCard
+    ? activeMemberCard.discountPercent || memberCardConfig.discountPercent || 10
+    : 0;
   const memberDiscount = activeMemberCard
-    ? calculateMemberCardDiscount(product.price, true)
+    ? calculateMemberCardDiscount(product.price, true, memberPct)
     : 0;
   const displayPrice = Math.max(0, product.price - memberDiscount);
   const strikePrice =
@@ -407,24 +413,24 @@ export function ProductDetailView({
   }, [recentlyViewedIds, products, product.id]);
 
   const handleAdd = (proceedToCheckout = false) => {
-    const result = addToCart(
+    if (isOutOfStock) {
+      setFeedback({ type: 'error', text: 'This item is currently out of stock.' });
+      return;
+    }
+    addToCart(
       product,
-      selectedSize,
+      selectedSize || 'Standard',
       selectedColor.name,
       selectedColor.hex,
       quantity
     );
-    if (!result.ok) {
-      setFeedback({ type: 'error', text: result.error || 'Could not add item.' });
-      return;
-    }
     if (proceedToCheckout) {
       onBuyNow();
       return;
     }
     setFeedback({
       type: 'success',
-      text: `Added ${quantity} × ${product.name} (${selectedSize}) to your cart.`,
+      text: `Added ${quantity} × ${product.name} (${selectedSize || 'Standard'}) to your cart.`,
     });
   };
 
@@ -459,10 +465,10 @@ export function ProductDetailView({
     });
   };
 
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setReviewFeedback(null);
-    const res = addProductReview({
+    const res = await addProductReview({
       productId: product.id,
       authorName: reviewerName,
       rating: reviewRating,
@@ -731,21 +737,33 @@ export function ProductDetailView({
           {/* Right Purchase Module */}
           <div className="lg:col-span-7 space-y-5">
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
-                <span>{product.category}</span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={`font-semibold ${
-                    isOutOfStock ? 'text-red-700' : 'text-emerald-700'
-                  }`}
-                >
-                  {isOutOfStock ? 'Out of Stock' : `${product.stock} in stock`}
-                </span>
-              </div>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 font-medium">
+                    <span>{product.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`font-semibold ${
+                        isOutOfStock ? 'text-red-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {isOutOfStock ? 'Out of Stock' : `${product.stock} in stock`}
+                    </span>
+                  </div>
 
-              <h1 className="mt-1.5 font-display text-xl sm:text-3xl font-bold tracking-tight text-slate-950">
-                {product.name}
-              </h1>
+                  <h1 className="mt-1.5 font-display text-xl sm:text-3xl font-bold tracking-tight text-slate-950">
+                    {product.name}
+                  </h1>
+                </div>
+
+                <ProductShareButton
+                  variant="button"
+                  title={product.name}
+                  text={`Check out ${product.name} (${formatINR(displayPrice)}) on NIMO Fashion`}
+                  url={buildProductShareUrl(product.id)}
+                  className="shrink-0"
+                />
+              </div>
 
               {/* Real Rating Summary */}
               <div className="mt-2 flex items-center gap-2">
@@ -787,7 +805,7 @@ export function ProductDetailView({
 
               {activeMemberCard && memberDiscount > 0 && (
                 <p className="mt-1.5 text-xs font-semibold text-[#1D4ED8]">
-                  10% Member Card discount ({activeMemberCard.memberId}) applied automatically.
+                  {memberPct}% Member Card discount ({activeMemberCard.memberId}) applied automatically.
                 </p>
               )}
             </div>
